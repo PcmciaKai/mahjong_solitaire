@@ -8,10 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -28,7 +32,8 @@ import com.vortessence.mahjong.engine.TutorialScript
 import com.vortessence.mahjong.engine.TutorialStep
 
 /**
- * Instruction panel shown below the board while the guided tutorial runs.
+ * Instruction panel floating over the bottom of the table while the guided tutorial runs. It
+ * takes the place of the game toolbar, so it also has the way out of the tutorial.
  */
 @Composable
 fun TutorialCard(
@@ -36,31 +41,47 @@ fun TutorialCard(
     settings: GameSettings,
     onContinue: () -> Unit,
     onSettingsChanged: (GameSettings) -> Unit,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
         modifier = modifier
-            .fillMaxWidth()
             .padding(12.dp)
+            // Readable line lengths in landscape and on tablets
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
     ) {
         AnimatedContent(targetState = step, label = "TutorialStep") { current ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 8.dp)
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.tutorial_step_counter,
-                        TutorialScript.steps.indexOf(current) + 1,
-                        TutorialScript.steps.size
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.tutorial_step_counter,
+                            TutorialScript.steps.indexOf(current) + 1,
+                            TutorialScript.steps.size
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onExit) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.tutorial_exit),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Text(
                     text = stringResource(current.titleRes),
                     style = MaterialTheme.typography.titleLarge,

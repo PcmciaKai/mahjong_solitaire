@@ -58,6 +58,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val MUSIC_ENABLED = booleanPreferencesKey("music_enabled")
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
         val AUTO_ZOOM = booleanPreferencesKey("auto_zoom")
+        val SHOW_TIMER = booleanPreferencesKey("show_timer")
         val HIGHLIGHT_FREE_TILES = booleanPreferencesKey("highlight_free_tiles")
         val ANIMATIONS = booleanPreferencesKey("animations")
         val VIBRATION = booleanPreferencesKey("vibration")
@@ -125,6 +126,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             musicEnabled = prefs[Keys.MUSIC_ENABLED] ?: true,
             musicVolume = prefs[Keys.MUSIC_VOLUME] ?: 0.4f,
             autoZoomEnabled = prefs[Keys.AUTO_ZOOM] ?: true,
+            showTimer = prefs[Keys.SHOW_TIMER] ?: false,
             highlightFreeTiles = prefs[Keys.HIGHLIGHT_FREE_TILES] ?: false,
             animationsEnabled = !isSystemAnimationScaleZero() && (prefs[Keys.ANIMATIONS] ?: true),
             vibrationEnabled = prefs[Keys.VIBRATION] ?: true,
@@ -166,6 +168,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             prefs[Keys.MUSIC_ENABLED] = settings.musicEnabled
             prefs[Keys.MUSIC_VOLUME] = settings.musicVolume
             prefs[Keys.AUTO_ZOOM] = settings.autoZoomEnabled
+            prefs[Keys.SHOW_TIMER] = settings.showTimer
             prefs[Keys.HIGHLIGHT_FREE_TILES] = settings.highlightFreeTiles
             // While the system scale is 0x the exposed value is forced to false, so don't let it
             // overwrite the user's own preference

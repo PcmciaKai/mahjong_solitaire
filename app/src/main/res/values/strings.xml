@@ -46,14 +46,21 @@
     <string name="menu_statistics">Statistics</string>
     <string name="menu_settings">Settings</string>
 
-    <!-- Game header -->
+    <!-- Game toolbar -->
     <string name="hint">Hint</string>
+    <plurals name="hint_pairs_available">
+        <item quantity="one">Hint, %d free pair</item>
+        <item quantity="other">Hint, %d free pairs</item>
+    </plurals>
     <string name="undo">Undo</string>
     <string name="restart">Restart</string>
-    <string name="header_tiles">Tiles: </string>
-    <string name="header_tiles_count">%1$d / %2$d</string>
-    <string name="header_pairs">Pairs: %1$d</string>
-    <string name="header_no_moves">No moves</string>
+    <string name="more_options">More options</string>
+    <!-- Shown below the number of tiles left, e.g. "66" above "tiles left" -->
+    <plurals name="tiles_left_label">
+        <item quantity="one">tile left</item>
+        <item quantity="other">tiles left</item>
+    </plurals>
+    <string name="game_menu_main_menu">Main menu</string>
 
     <!-- Restart confirmation -->
     <string name="restart_confirm_title">Restart this game?</string>
@@ -121,6 +128,8 @@
     <string name="settings_highlight_free_summary">Visually distinguish tiles that can currently be selected</string>
     <string name="settings_auto_zoom">Automatic Board Scaling</string>
     <string name="settings_auto_zoom_summary">Dynamically sizes the board to fit all screen sizes. Pinch to zoom in further.</string>
+    <string name="settings_show_timer">Show Clock</string>
+    <string name="settings_show_timer_summary">Displays the time while you play. Your times are recorded for your best times either way.</string>
     <string name="settings_vibration">Vibration &amp; Haptics</string>
     <string name="settings_vibration_summary">Gentle physical feedback on tile selection and matches</string>
     <string name="settings_section_appearance">Appearance</string>
@@ -179,6 +188,7 @@
 
     <!-- Tutorial -->
     <string name="tutorial_step_counter">Step %1$d of %2$d</string>
+    <string name="tutorial_exit">Leave tutorial</string>
     <string name="tutorial_prompt_tap_blocked">Tap the blue tile</string>
     <string name="tutorial_prompt_match">Match the blue tiles</string>
     <string name="tutorial_next">Next</string>

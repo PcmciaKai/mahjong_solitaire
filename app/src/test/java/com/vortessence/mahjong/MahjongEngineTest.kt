@@ -455,6 +455,12 @@ class MahjongEngineTest {
     }
 
     @Test
+    fun testClockHiddenByDefault() {
+        // A ticking clock can feel stressful, so players opt in to it
+        assertFalse(GameSettings().showTimer)
+    }
+
+    @Test
     fun testCheckTileSupportAcrossAllConstellations() {
         val problems = mutableListOf<String>()
         for (constellation in ConstellationRepository.constellations) {

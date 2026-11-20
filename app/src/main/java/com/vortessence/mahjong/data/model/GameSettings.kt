@@ -19,6 +19,8 @@ data class GameSettings(
     val musicEnabled: Boolean = true,
     val musicVolume: Float = 0.4f,
     val autoZoomEnabled: Boolean = true,
+    /** The clock while playing. Off by default, as a ticking clock can feel stressful; times are recorded either way. */
+    val showTimer: Boolean = false,
     val highlightFreeTiles: Boolean = false,
     val animationsEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,

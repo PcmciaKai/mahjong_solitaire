@@ -1,32 +1,66 @@
 package com.vortessence.mahjong.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.TutorialStep
-import com.vortessence.mahjong.ui.components.GameHeader
+import com.vortessence.mahjong.ui.components.GameIntroChip
+import com.vortessence.mahjong.ui.components.GameToolbar
+import com.vortessence.mahjong.ui.components.GameToolbarThickness
 import com.vortessence.mahjong.ui.components.GameWonDialog
 import com.vortessence.mahjong.ui.components.MahjongBoard
 import com.vortessence.mahjong.ui.components.StalemateDialog
 import com.vortessence.mahjong.ui.components.TutorialCard
+
+/** Distance between the floating toolbar and the edge of the screen (beyond the system bars). */
+private val TOOLBAR_SCREEN_OFFSET = 8.dp
+
+/** Space between the tiles and the floating toolbar. */
+private val TOOLBAR_BOARD_GAP = 4.dp
+
+/** Space between the tiles and the screen edges that have no toolbar (beyond the system bars). */
+private val BOARD_EDGE_MARGIN_HORIZONTAL = 20.dp
+private val BOARD_EDGE_MARGIN_VERTICAL = 12.dp
 
 @Composable
 fun GameScreen(
@@ -57,6 +91,9 @@ fun GameScreen(
 
     var showRestartConfirmation by rememberSaveable { mutableStateOf(false) }
 
+    // The table runs under the system bars and every table is dark, so their icons must be light
+    LightSystemBarIcons()
+
     if (gameState == null) {
         Box(
             modifier = Modifier
@@ -74,44 +111,100 @@ fun GameScreen(
         else -> tutorialStep.targetTileIds
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .navigationBarsPadding()
-    ) {
-        GameHeader(
-            gameState = gameState,
-            timerSeconds = timerSeconds,
-            levelIndex = levelIndex,
-            onBackClick = onBack,
-            onHintClick = onHint,
-            onUndoClick = onUndo,
-            onRestartClick = {
-                // Nothing to lose before the first match, so skip the confirmation
-                if (gameState.moveHistory.isEmpty()) onRestart() else showRestartConfirmation = true
-            },
-            hintAndUndoEnabled = tutorialStep == null
-        )
+    // The scaffold measures the tutorial card before the board, so the board can keep its tiles
+    // clear of the card from the very first frame, while the table still runs underneath it
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            if (tutorialStep != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                        )
+                ) {
+                    TutorialCard(
+                        step = tutorialStep,
+                        settings = settings,
+                        onContinue = onTutorialContinue,
+                        onSettingsChanged = onSettingsChanged,
+                        onExit = onBack,
+                    )
+                }
+            }
+        }
+    ) { scaffoldPadding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // The tutorial card replaces the toolbar. In landscape, height is scarce: the toolbar
+            // goes to the side.
+            val toolbarPosition = when {
+                tutorialStep != null -> ToolbarPosition.NONE
+                maxWidth > maxHeight -> ToolbarPosition.END
+                else -> ToolbarPosition.BOTTOM
+            }
+            val insets = WindowInsets.safeDrawing
+            val boardPadding = boardContentPadding(
+                insets = insets.asPaddingValues(),
+                toolbarPosition = toolbarPosition,
+                bottomBarHeight = scaffoldPadding.calculateBottomPadding(),
+                layoutDirection = LocalLayoutDirection.current
+            )
 
-        Box(modifier = Modifier.weight(1f)) {
             MahjongBoard(
                 gameState = gameState,
                 settings = settings,
                 highlightedTileIds = tutorialHighlights,
+                contentPadding = boardPadding,
                 onTileClick = onTileClick,
                 onTileMatch = onTileMatch,
                 modifier = Modifier.fillMaxSize()
             )
-        }
 
-        if (tutorialStep != null) {
-            TutorialCard(
-                step = tutorialStep,
-                settings = settings,
-                onContinue = onTutorialContinue,
-                onSettingsChanged = onSettingsChanged
-            )
+            if (toolbarPosition != ToolbarPosition.NONE) {
+                GameIntroChip(
+                    title = if (levelIndex != null) {
+                        stringResource(R.string.level_subtitle, levelIndex, gameState.constellation.name)
+                    } else {
+                        gameState.constellation.name
+                    },
+                    difficulty = stringResource(gameState.constellation.difficulty.labelRes),
+                    gameKey = gameState.constellation.id,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(insets)
+                        .padding(top = BOARD_EDGE_MARGIN_VERTICAL)
+                )
+
+                val verticalToolbar = toolbarPosition == ToolbarPosition.END
+                GameToolbar(
+                    gameState = gameState,
+                    timerSeconds = timerSeconds,
+                    showTimer = settings.showTimer,
+                    vertical = verticalToolbar,
+                    onHintClick = onHint,
+                    onUndoClick = onUndo,
+                    onRestartClick = {
+                        // Nothing to lose before the first match, so skip the confirmation
+                        if (gameState.moveHistory.isEmpty()) onRestart() else showRestartConfirmation = true
+                    },
+                    onMainMenuClick = onBack,
+                    modifier = Modifier
+                        .align(if (verticalToolbar) Alignment.CenterEnd else Alignment.BottomCenter)
+                        .windowInsetsPadding(insets)
+                        .padding(TOOLBAR_SCREEN_OFFSET)
+                        // Exactly as thick as the space the board keeps clear for it
+                        .then(
+                            if (verticalToolbar) {
+                                Modifier.width(GameToolbarThickness)
+                            } else {
+                                Modifier.height(GameToolbarThickness)
+                            }
+                        )
+                )
+            }
         }
     }
 
@@ -161,5 +254,62 @@ fun GameScreen(
             onUndoToWinnable = onUndoToWinnable,
             onRestart = onRestart
         )
+    }
+}
+
+/** Where the floating toolbar is; the tutorial has none, as its instruction card replaces it. */
+private enum class ToolbarPosition { BOTTOM, END, NONE }
+
+/**
+ * Where the tiles may go: clear of the system bars and display cutouts, with a little margin, and
+ * clear of the floating toolbar along the bottom (or the end, in landscape) or of the tutorial's
+ * instruction card ([bottomBarHeight], which already includes the navigation bar). The table
+ * itself still fills the whole screen.
+ */
+private fun boardContentPadding(
+    insets: PaddingValues,
+    toolbarPosition: ToolbarPosition,
+    bottomBarHeight: Dp,
+    layoutDirection: LayoutDirection,
+): PaddingValues {
+    val toolbarSpace = TOOLBAR_SCREEN_OFFSET + GameToolbarThickness + TOOLBAR_BOARD_GAP
+    val start = insets.calculateStartPadding(layoutDirection) + BOARD_EDGE_MARGIN_HORIZONTAL
+    val top = insets.calculateTopPadding() + BOARD_EDGE_MARGIN_VERTICAL
+    val end = insets.calculateEndPadding(layoutDirection) +
+        if (toolbarPosition == ToolbarPosition.END) toolbarSpace else BOARD_EDGE_MARGIN_HORIZONTAL
+    val bottom = when {
+        toolbarPosition == ToolbarPosition.BOTTOM -> insets.calculateBottomPadding() + toolbarSpace
+        bottomBarHeight > 0.dp -> bottomBarHeight + BOARD_EDGE_MARGIN_VERTICAL
+        else -> insets.calculateBottomPadding() + BOARD_EDGE_MARGIN_VERTICAL
+    }
+    return PaddingValues(start = start, top = top, end = end, bottom = bottom)
+}
+
+/**
+ * Makes the system bar icons light while the game is on screen, and turns off the navigation
+ * bar scrim so the table shows through it. Everything is restored when the game leaves the
+ * screen.
+ */
+@Composable
+private fun LightSystemBarIcons() {
+    val activity = LocalActivity.current ?: return
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    DisposableEffect(activity) {
+        val window = activity.window
+        val controller = WindowCompat.getInsetsController(window, view)
+        val wasLightStatus = controller.isAppearanceLightStatusBars
+        val wasLightNavigation = controller.isAppearanceLightNavigationBars
+        val wasContrastEnforced = window.isNavigationBarContrastEnforced
+
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+        window.isNavigationBarContrastEnforced = false
+
+        onDispose {
+            controller.isAppearanceLightStatusBars = wasLightStatus
+            controller.isAppearanceLightNavigationBars = wasLightNavigation
+            window.isNavigationBarContrastEnforced = wasContrastEnforced
+        }
     }
 }

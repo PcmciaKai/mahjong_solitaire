@@ -7,7 +7,10 @@ plugins {
 android {
     namespace = "com.vortessence.mahjong"
     compileSdk {
-        version = release(37)
+        // Compose 1.13 (BOM 2026.11) compiles against Android 17 QPR APIs
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {

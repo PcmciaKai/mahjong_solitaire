@@ -22,6 +22,7 @@ import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.ui.components.MahjongBoard
 import com.vortessence.mahjong.ui.components.TableSurfaceRenderer
+import com.vortessence.mahjong.ui.screens.GameScreen
 import com.vortessence.mahjong.ui.theme.MahjongTheme
 
 @Preview(widthDp = 360, heightDp = 600, showBackground = true)
@@ -85,6 +86,31 @@ fun BoardWithLeatherPreview() {
                 onTileClick = {}
             )
         }
+    }
+}
+
+@Preview(name = "Portrait", widthDp = 412, heightDp = 915)
+@Preview(name = "Landscape", widthDp = 915, heightDp = 412)
+@Composable
+fun GameScreenPreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("celadon_hourglass"))
+
+    MahjongTheme {
+        GameScreen(
+            gameState = state,
+            timerSeconds = { 187L },
+            levelIndex = 6,
+            settings = GameSettings(tableSurface = TableSurface.LEATHER_MAT),
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
     }
 }
 

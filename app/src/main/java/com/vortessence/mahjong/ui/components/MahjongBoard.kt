@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -90,8 +92,11 @@ private val TileDrawOrder: Comparator<BoardTile> =
 private const val MIN_USER_ZOOM = 1f
 private const val MAX_USER_ZOOM = 4f
 
-/** Space between the board and the edges of its area. */
+/** Default space between the board and the edges of its area. */
 private val BOARD_MARGIN = 28.dp
+
+/** Space kept free around the tiles, in pixels, for each edge of the board's area. */
+private data class BoardPadding(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /**
  * Automatic zoom as tiles are cleared: at most this much closer than the full board, and never
@@ -139,11 +144,22 @@ fun MahjongBoard(
     modifier: Modifier = Modifier,
     settings: GameSettings = GameSettings(),
     highlightedTileIds: Set<Int> = emptySet(),
+    // The table fills the whole area; only the tiles keep clear of this padding, so controls can
+    // float over the table's edges without covering any tiles
+    contentPadding: PaddingValues = PaddingValues(BOARD_MARGIN),
     onTileClick: (Int) -> Unit,
     onTileMatch: () -> Unit = {},
 ) {
     val density = LocalDensity.current
-    val paddingPx = with(density) { BOARD_MARGIN.toPx() }
+    val layoutDirection = LocalLayoutDirection.current
+    val paddingPx = with(density) {
+        BoardPadding(
+            left = contentPadding.calculateLeftPadding(layoutDirection).toPx(),
+            top = contentPadding.calculateTopPadding().toPx(),
+            right = contentPadding.calculateRightPadding(layoutDirection).toPx(),
+            bottom = contentPadding.calculateBottomPadding().toPx(),
+        )
+    }
 
     // Hint pulse animation
     val hintPulse = remember { Animatable(0f) }
@@ -166,7 +182,7 @@ fun MahjongBoard(
     Box(
         modifier = modifier
             .fillMaxSize()
-            // Zoomed-in tiles must not spill over the header or other surrounding UI
+            // Zoomed-in tiles must not spill over any surrounding UI
             .clipToBounds()
             .onSizeChanged { boardSize = it }
     ) {
@@ -203,7 +219,7 @@ private fun BoardContent(
     onTileMatch: () -> Unit = {},
     canvasW: Float,
     canvasH: Float,
-    paddingPx: Float,
+    paddingPx: BoardPadding,
     density: Density,
     blockedFlashId: Int?,
     hintPulse: () -> Float
@@ -864,7 +880,7 @@ private fun computeBoardTransform(
     tiles: List<BoardTile>,
     availableWidth: Float,
     availableHeight: Float,
-    paddingPx: Float,
+    paddingPx: BoardPadding,
     maxZoomFactor: Float = 1f,
     baseUnitX: Float = 0f,
     maxUnitX: Float = Float.MAX_VALUE
@@ -899,8 +915,8 @@ private fun computeBoardTransform(
     val totalNormW = max(1f, maxNormX - minNormX)
     val totalNormH = max(1f, maxNormY - minNormY)
 
-    val contentW = max(10f, availableWidth - paddingPx * 2f)
-    val contentH = max(10f, availableHeight - paddingPx * 2f)
+    val contentW = max(10f, availableWidth - paddingPx.left - paddingPx.right)
+    val contentH = max(10f, availableHeight - paddingPx.top - paddingPx.bottom)
 
     var unitX = min(contentW / totalNormW, contentH / totalNormH)
     if (baseUnitX > 0f && maxZoomFactor > 1f) {
@@ -917,8 +933,8 @@ private fun computeBoardTransform(
     val boardPixelW = totalNormW * unitX
     val boardPixelH = totalNormH * unitX
 
-    val startX = paddingPx + (contentW - boardPixelW) * 0.5f - minNormX * unitX
-    val startY = paddingPx + (contentH - boardPixelH) * 0.5f - minNormY * unitX
+    val startX = paddingPx.left + (contentW - boardPixelW) * 0.5f - minNormX * unitX
+    val startY = paddingPx.top + (contentH - boardPixelH) * 0.5f - minNormY * unitX
 
     return BoardTransform(
         unitX = unitX,

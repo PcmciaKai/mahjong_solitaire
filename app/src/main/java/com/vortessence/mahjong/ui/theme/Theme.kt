@@ -25,6 +25,16 @@ val MahjongColorScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF5C554E),
     outline = AppThemeBorder,
     outlineVariant = Color(0xFFC0B6AC),
+    // Warm tones for floating toolbars, menus and other containers, instead of the baseline lavender
+    surfaceBright = Color(0xFFF8F4F0),
+    surfaceDim = Color(0xFFD9CFC6),
+    surfaceContainerLowest = Color(0xFFFBF8F5),
+    surfaceContainerLow = Color(0xFFF4EFEA),
+    surfaceContainer = Color(0xFFF0EAE4),
+    surfaceContainerHigh = Color(0xFFEAE3DC),
+    surfaceContainerHighest = Color(0xFFE4DCD4),
+    inverseSurface = AppThemeText,
+    inverseOnSurface = Color(0xFFF4EFEA),
 )
 
 @Composable

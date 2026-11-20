@@ -1,9 +1,33 @@
 package com.vortessence.mahjong
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.ui.screens.ConstellationSelectScreen
 import com.vortessence.mahjong.ui.screens.GameScreen
 import com.vortessence.mahjong.ui.screens.LevelSelectScreen
@@ -14,6 +38,12 @@ import com.vortessence.mahjong.ui.theme.MahjongTheme
 import com.vortessence.mahjong.ui.viewmodel.MahjongViewModel
 import com.vortessence.mahjong.ui.viewmodel.Screen
 
+/** How small a screen gets at the end of a back gesture, as in the system's own animation. */
+private const val PREDICTIVE_BACK_MIN_SCALE = 0.9f
+
+/** How long switching between screens fades, when not driven by a back gesture. */
+private const val SCREEN_FADE_MS = 220
+
 @Composable
 fun MahjongApp(viewModel: MahjongViewModel) {
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
@@ -23,81 +53,152 @@ fun MahjongApp(viewModel: MahjongViewModel) {
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val continueInfo by viewModel.continueInfo.collectAsStateWithLifecycle()
     val tutorialStep by viewModel.tutorialStep.collectAsStateWithLifecycle()
-    // Not delegated: it is only read inside the game header, so ticks don't recompose the app
+    val winSummary by viewModel.winSummary.collectAsStateWithLifecycle()
+    // Not delegated: it is only read inside the game toolbar, so ticks don't recompose the app
     val timerSeconds = viewModel.timerSeconds.collectAsStateWithLifecycle()
 
-    MahjongTheme(tableSurface = settings.tableSurface) {
-        Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
-            when (screen) {
-                is Screen.MainMenu -> {
-                    MainMenuScreen(
-                        continueInfo = continueInfo,
-                        onContinue = { viewModel.continueGame() },
-                        onPlayLevels = { viewModel.navigateTo(Screen.LevelSelect) },
-                        onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
-                        onStats = { viewModel.navigateTo(Screen.Stats) },
-                        onSettings = { viewModel.navigateTo(Screen.Settings) },
-                    )
-                }
+    val goToMainMenu = { viewModel.navigateTo(Screen.MainMenu) }
 
-                is Screen.LevelSelect -> {
-                    LevelSelectScreen(
-                        stats = stats,
-                        isTablet = viewModel.isTablet,
-                        levels = viewModel.currentLevelConstellations,
-                        onLevelSelected = { level -> viewModel.startLevel(level) },
-                        onBack = { viewModel.navigateTo(Screen.MainMenu) },
-                    )
-                }
+    // Every screen goes back to the main menu, and the main menu leaves the app. While the back
+    // gesture is in progress, the screen shrinks towards the edge it is swiped from, with the main
+    // menu already waiting behind it (Android's predictive back).
+    val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    val backGesture = (backState.transitionState as? NavigationEventTransitionState.InProgress)?.latestEvent
+    // Once a gesture completes, the screen has already made way: switch without fading again
+    var switchInstantly by remember { mutableStateOf(false) }
+    NavigationBackHandler(
+        state = backState,
+        isBackEnabled = currentScreen != Screen.MainMenu,
+        onBackCompleted = {
+            switchInstantly = true
+            goToMainMenu()
+        },
+    )
+    LaunchedEffect(currentScreen) { switchInstantly = false }
 
-                is Screen.ConstellationSelect -> {
-                    ConstellationSelectScreen(
-                        stats = stats,
-                        onConstellationSelected = { constellation -> viewModel.startConstellation(constellation) },
-                        onBack = { viewModel.navigateTo(Screen.MainMenu) },
-                    )
-                }
+    MahjongTheme(darkMode = settings.darkMode) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (backGesture != null && currentScreen != Screen.MainMenu) {
+                MainMenu(viewModel = viewModel, continueInfo = continueInfo)
+                // Lifts as the gesture goes on, so the menu comes forward
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f * (1f - backGesture.progress)))
+                )
+            }
 
-                is Screen.Game -> {
-                    GameScreen(
-                        gameState = gameState,
-                        timerSeconds = { timerSeconds.value },
-                        levelIndex = levelIndex,
-                        settings = settings,
-                        tutorialStep = tutorialStep,
-                        totalLevels = viewModel.currentLevelConstellations.size,
-                        onBack = { viewModel.navigateTo(Screen.MainMenu) },
-                        onTileClick = { tileId -> viewModel.onTileTapped(tileId) },
-                        onTileMatch = { viewModel.playTileMatch() },
-                        onHint = { viewModel.requestHint() },
-                        onUndo = { viewModel.undo() },
-                        onRestart = { viewModel.restartGame() },
-                        onReshuffle = { viewModel.reshuffle() },
-                        onUndoToWinnable = { viewModel.undoToWinnable() },
-                        onNextLevel = { viewModel.playNextLevel() },
-                        onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
-                        onMainMenu = { viewModel.navigateTo(Screen.MainMenu) },
-                        onTutorialContinue = { viewModel.advanceTutorial() },
-                        onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
-                    )
-                }
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    if (switchInstantly) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        fadeIn(tween(SCREEN_FADE_MS)) togetherWith fadeOut(tween(SCREEN_FADE_MS))
+                    }
+                },
+                label = "ScreenTransition",
+                modifier = Modifier.predictiveBack(backGesture),
+            ) { screen ->
+                when (screen) {
+                    is Screen.MainMenu -> MainMenu(viewModel = viewModel, continueInfo = continueInfo)
 
-                is Screen.Settings -> {
-                    SettingsScreen(
-                        settings = settings,
-                        onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
-                        onBack = { viewModel.navigateTo(Screen.MainMenu) },
-                    )
-                }
+                    is Screen.LevelSelect -> {
+                        LevelSelectScreen(
+                            stats = stats,
+                            isTablet = viewModel.isTablet,
+                            levels = viewModel.currentLevelConstellations,
+                            onLevelSelected = { level -> viewModel.startLevel(level) },
+                            onBack = goToMainMenu,
+                        )
+                    }
 
-                is Screen.Stats -> {
-                    StatsScreen(
-                        stats = stats,
-                        isTablet = viewModel.isTablet,
-                        onBack = { viewModel.navigateTo(Screen.MainMenu) },
-                    )
+                    is Screen.ConstellationSelect -> {
+                        ConstellationSelectScreen(
+                            stats = stats,
+                            onConstellationSelected = { constellation -> viewModel.startConstellation(constellation) },
+                            onBack = goToMainMenu,
+                        )
+                    }
+
+                    is Screen.Game -> {
+                        GameScreen(
+                            gameState = gameState,
+                            timerSeconds = { timerSeconds.value },
+                            winSummary = winSummary,
+                            levelIndex = levelIndex,
+                            settings = settings,
+                            tutorialStep = tutorialStep,
+                            totalLevels = viewModel.currentLevelConstellations.size,
+                            onBack = goToMainMenu,
+                            onTileClick = { tileId -> viewModel.onTileTapped(tileId) },
+                            onTileMatch = { viewModel.playTileMatch() },
+                            onHint = { viewModel.requestHint() },
+                            onUndo = { viewModel.undo() },
+                            onRestart = { viewModel.restartGame() },
+                            onReshuffle = { viewModel.reshuffle() },
+                            onUndoToWinnable = { viewModel.undoToWinnable() },
+                            onNextLevel = { viewModel.playNextLevel() },
+                            onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
+                            onMainMenu = goToMainMenu,
+                            onTutorialContinue = { viewModel.advanceTutorial() },
+                            onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
+                        )
+                    }
+
+                    is Screen.Settings -> {
+                        SettingsScreen(
+                            settings = settings,
+                            onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
+                            onBack = goToMainMenu,
+                        )
+                    }
+
+                    is Screen.Stats -> {
+                        StatsScreen(
+                            stats = stats,
+                            isTablet = viewModel.isTablet,
+                            onBack = goToMainMenu,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun MainMenu(viewModel: MahjongViewModel, continueInfo: ContinueInfo?) {
+    MainMenuScreen(
+        continueInfo = continueInfo,
+        onContinue = { viewModel.continueGame() },
+        onPlayLevels = { viewModel.navigateTo(Screen.LevelSelect) },
+        onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
+        onStats = { viewModel.navigateTo(Screen.Stats) },
+        onSettings = { viewModel.navigateTo(Screen.Settings) },
+    )
+}
+
+/**
+ * Shrinks the screen with the back gesture, shifts it towards the edge the gesture started from
+ * and rounds its corners, following Android's guidance for in-app predictive back.
+ */
+private fun Modifier.predictiveBack(gesture: NavigationEvent?): Modifier =
+    if (gesture == null) {
+        this
+    } else {
+        graphicsLayer {
+            val progress = gesture.progress
+            val scale = 1f - (1f - PREDICTIVE_BACK_MIN_SCALE) * progress
+            scaleX = scale
+            scaleY = scale
+            val maxShift = size.width / 20f - 8.dp.toPx()
+            translationX = when (gesture.swipeEdge) {
+                NavigationEvent.EDGE_LEFT -> maxShift * progress
+                NavigationEvent.EDGE_RIGHT -> -maxShift * progress
+                else -> 0f
+            }
+            shape = RoundedCornerShape(32.dp * progress)
+            clip = true
+        }
+    }

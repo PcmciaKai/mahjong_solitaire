@@ -13,4 +13,39 @@ data class GameStats(
 ) {
     fun highestLevel(isTablet: Boolean): Int =
         if (isTablet) highestTabletLevelReached else highestLevelReached
+
+    /** How a newly won game compares with the best time recorded before it. */
+    fun winSummary(constellationId: String, timeSeconds: Long, isAssisted: Boolean): WinSummary {
+        val previousBest = bestTimes[constellationId]
+        return WinSummary(
+            timeSeconds = timeSeconds,
+            previousBestSeconds = previousBest,
+            isNewBest = previousBest != null && isBetterTime(
+                seconds = timeSeconds,
+                isAssisted = isAssisted,
+                bestSeconds = previousBest,
+                bestIsAssisted = constellationId in assistedBestTimes,
+            ),
+        )
+    }
 }
+
+/**
+ * The time of a won game for the win screen. [isNewBest] is only set when it beats an earlier
+ * time; the first win of a constellation has no [previousBestSeconds] to compare with.
+ */
+data class WinSummary(
+    val timeSeconds: Long,
+    val previousBestSeconds: Long?,
+    val isNewBest: Boolean,
+) {
+    val isFirstWin: Boolean get() = previousBestSeconds == null
+}
+
+/** Whether a time beats the best one: an unassisted time always beats an assisted one. */
+fun isBetterTime(seconds: Long, isAssisted: Boolean, bestSeconds: Long?, bestIsAssisted: Boolean): Boolean =
+    when {
+        bestSeconds == null -> true
+        bestIsAssisted != isAssisted -> !isAssisted
+        else -> seconds < bestSeconds
+    }

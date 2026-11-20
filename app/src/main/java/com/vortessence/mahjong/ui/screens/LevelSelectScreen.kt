@@ -1,55 +1,72 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.Constellation
+import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
+import com.vortessence.mahjong.ui.components.GroupHeader
+import com.vortessence.mahjong.ui.components.MahjongTopBar
 import com.vortessence.mahjong.ui.components.formatTime
+import com.vortessence.mahjong.ui.components.groupItemColors
+import com.vortessence.mahjong.ui.components.groupItemShapes
 import com.vortessence.mahjong.ui.theme.GoldAccent
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Lists are capped at this width on tablets, centred, like the system settings. */
+internal val MaxListWidth = 720.dp
+
+/** Where a level stands, which decides its badge. */
+private enum class LevelStatus { COMPLETED, NEXT, OPEN, LOCKED }
+
+private data class LevelEntry(val levelIndex: Int, val constellation: Constellation)
+
+/**
+ * The levels in groups by difficulty, as in the system settings. Each level has a badge in an
+ * Expressive shape: a soft scalloped one with a tick when completed, a bold sunburst for the
+ * level to play next, and a plain circle with a lock when locked. Opens scrolled to the next level.
+ */
 @Composable
 fun LevelSelectScreen(
     stats: GameStats,
@@ -59,205 +76,237 @@ fun LevelSelectScreen(
     onLevelSelected: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler {
-        onBack()
+    val highestUnlocked = stats.highestLevel(isTablet).coerceAtLeast(1)
+    // The tutorial is always unlocked, independent of level progress
+    val entries = listOf(LevelEntry(ConstellationRepository.TUTORIAL_LEVEL, tutorial)) +
+        levels.mapIndexed { index, constellation -> LevelEntry(index + 1, constellation) }
+    val groups = entries.runsBy { it.constellation.difficulty }
+
+    fun statusOf(entry: LevelEntry): LevelStatus {
+        val completed = entry.constellation.id in stats.completedConstellations
+        return when {
+            completed -> LevelStatus.COMPLETED
+            entry.levelIndex == highestUnlocked -> LevelStatus.NEXT
+            entry.levelIndex <= highestUnlocked -> LevelStatus.OPEN
+            else -> LevelStatus.LOCKED
+        }
     }
 
-    val highestUnlocked = stats.highestLevel(isTablet).coerceAtLeast(1)
+    // Each group is a header row followed by its levels
+    val nextRow = run {
+        var row = 0
+        for (group in groups) {
+            row++ // header
+            for (entry in group) {
+                if (statusOf(entry) == LevelStatus.NEXT) return@run row
+                row++
+            }
+        }
+        0
+    }
+    // A couple of rows above the next level, so it does not sit right under the title
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (nextRow - 2).coerceAtLeast(0))
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.levels_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+            MahjongTopBar(
+                title = stringResource(R.string.levels_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // The tutorial is always unlocked, independent of level progress
-            item {
-                LevelCard(
-                    levelIndex = ConstellationRepository.TUTORIAL_LEVEL,
-                    name = tutorial.name,
-                    difficultyName = stringResource(tutorial.difficulty.labelRes),
-                    stars = tutorial.difficulty.stars,
-                    tileCount = tutorial.tileCount,
-                    isUnlocked = true,
-                    isCompleted = stats.completedConstellations.contains(tutorial.id),
-                    // The tutorial is untimed
-                    bestTime = null,
-                    isBestTimeAssisted = false,
-                    onClick = { onLevelSelected(ConstellationRepository.TUTORIAL_LEVEL) }
-                )
-            }
-
-            itemsIndexed(levels) { index, constellation ->
-                val levelIndex = index + 1
-                val isUnlocked = levelIndex <= highestUnlocked
-                val isCompleted = stats.completedConstellations.contains(constellation.id)
-                val bestTime = stats.bestTimes[constellation.id]
-
-                LevelCard(
-                    levelIndex = levelIndex,
-                    name = constellation.name,
-                    difficultyName = stringResource(constellation.difficulty.labelRes),
-                    stars = constellation.difficulty.stars,
-                    tileCount = constellation.tileCount,
-                    isUnlocked = isUnlocked,
-                    isCompleted = isCompleted,
-                    bestTime = bestTime,
-                    isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
-                    onClick = {
-                        if (isUnlocked) {
-                            onLevelSelected(levelIndex)
-                        }
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = paddingValues.calculateBottomPadding() + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier
+                    .widthIn(max = MaxListWidth)
+                    .fillMaxSize(),
+            ) {
+                groups.forEachIndexed { groupIndex, group ->
+                    difficultyHeader(key = "header-$groupIndex", difficulty = group.first().constellation.difficulty)
+                    itemsIndexed(group, key = { _, entry -> entry.constellation.id }) { index, entry ->
+                        val status = statusOf(entry)
+                        LevelRow(
+                            entry = entry,
+                            status = status,
+                            bestTime = stats.bestTimes[entry.constellation.id]
+                                .takeIf { entry.levelIndex != ConstellationRepository.TUTORIAL_LEVEL },
+                            isBestTimeAssisted = entry.constellation.id in stats.assistedBestTimes,
+                            index = index,
+                            count = group.size,
+                            onClick = { onLevelSelected(entry.levelIndex) },
+                        )
                     }
-                )
+                }
+            }
+        }
+    }
+}
+
+/** The difficulty above a group, with its stars. */
+internal fun LazyListScope.difficultyHeader(key: Any, difficulty: Difficulty) {
+    item(key = key) {
+        GroupHeader(title = stringResource(difficulty.labelRes)) {
+            Row {
+                repeat(difficulty.stars) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = GoldAccent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LevelCard(
-    levelIndex: Int,
-    name: String,
-    difficultyName: String,
-    stars: Int,
-    tileCount: Int,
-    isUnlocked: Boolean,
-    isCompleted: Boolean,
+private fun LevelRow(
+    entry: LevelEntry,
+    status: LevelStatus,
     bestTime: Long?,
     isBestTimeAssisted: Boolean,
-    onClick: () -> Unit
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
 ) {
-    val containerColor = if (isUnlocked) {
-        MaterialTheme.colorScheme.surface
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-    }
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isUnlocked) 2.dp else 0.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = isUnlocked, onClick = onClick)
+    val isTutorial = entry.levelIndex == ConstellationRepository.TUTORIAL_LEVEL
+    val constellation = entry.constellation
+    SegmentedListItem(
+        onClick = onClick,
+        enabled = status != LevelStatus.LOCKED,
+        shapes = groupItemShapes(index = index, count = count),
+        colors = groupItemColors(),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = { LevelBadge(levelIndex = entry.levelIndex, status = status, isTutorial = isTutorial) },
+        overlineContent = if (isTutorial) null else {
+            { Text(stringResource(R.string.level_number, entry.levelIndex)) }
+        },
+        supportingContent = {
+            Text(pluralStringResource(R.plurals.tile_count, constellation.tileCount, constellation.tileCount))
+        },
+        trailingContent = when {
+            bestTime != null -> {
+                { BestTime(seconds = bestTime, isAssisted = isBestTimeAssisted) }
+            }
+            status == LevelStatus.NEXT -> {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            else -> null
+        },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            // Level badge / Status circle
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            isCompleted -> MaterialTheme.colorScheme.primaryContainer
-                            isUnlocked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isCompleted) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.completed),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                } else if (!isUnlocked) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = stringResource(R.string.locked),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-                } else {
-                    Text(
-                        text = levelIndex.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+        Text(constellation.name)
+    }
+}
 
-            Spacer(modifier = Modifier.width(16.dp))
-
-            // Details
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.level_title, levelIndex, name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    repeat(stars) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = if (isUnlocked) GoldAccent else GoldAccent.copy(alpha = 0.4f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.details_separator,
-                            difficultyName,
-                            pluralStringResource(R.plurals.tile_count, tileCount, tileCount)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (bestTime != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(
-                            if (isBestTimeAssisted) R.string.best_time_assisted else R.string.best_time,
-                            formatTime(bestTime)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+/** A best time at the end of a row, with "assisted" under it when hints or undos were used. */
+@Composable
+internal fun BestTime(seconds: Long, isAssisted: Boolean) {
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            text = formatTime(seconds),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (isAssisted) {
+            Text(
+                text = stringResource(R.string.stats_assisted),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LevelBadge(levelIndex: Int, status: LevelStatus, isTutorial: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val soft = colors.primary.copy(alpha = 0.14f)
+    val shape: Shape
+    val container: Color
+    val content: Color
+    when (status) {
+        LevelStatus.COMPLETED -> {
+            shape = MaterialShapes.Cookie9Sided.toShape()
+            container = soft
+            content = colors.primary
+        }
+        LevelStatus.NEXT -> {
+            shape = MaterialShapes.Sunny.toShape()
+            container = colors.primary
+            content = colors.onPrimary
+        }
+        LevelStatus.OPEN -> {
+            shape = CircleShape
+            container = soft
+            content = colors.primary
+        }
+        LevelStatus.LOCKED -> {
+            shape = CircleShape
+            container = colors.surfaceContainerHighest
+            content = colors.onSurfaceVariant
+        }
+    }
+    val icon: ImageVector? = when {
+        status == LevelStatus.COMPLETED -> Icons.Rounded.Check
+        status == LevelStatus.LOCKED -> Icons.Rounded.Lock
+        isTutorial -> Icons.Rounded.School
+        else -> null
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(44.dp)
+            .background(container, shape),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = when (status) {
+                    LevelStatus.COMPLETED -> stringResource(R.string.completed)
+                    LevelStatus.LOCKED -> stringResource(R.string.locked)
+                    else -> null
+                },
+                tint = content,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            Text(
+                text = levelIndex.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = content,
+            )
+        }
+    }
+}
+
+/** Splits a list into runs of neighbouring items that share a key, keeping their order. */
+internal fun <T, K> List<T>.runsBy(key: (T) -> K): List<List<T>> {
+    val runs = mutableListOf<MutableList<T>>()
+    for (item in this) {
+        val last = runs.lastOrNull()
+        if (last != null && key(last.first()) == key(item)) last.add(item) else runs.add(mutableListOf(item))
+    }
+    return runs
 }

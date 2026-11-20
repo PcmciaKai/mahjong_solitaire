@@ -21,6 +21,9 @@ val TomorrowBold = FontFamily(
     Font(R.font.tomorrow_bold, FontWeight.Bold),
 )
 
+// Material's own type scale, in the device's system font
+private val SystemTypography = Typography()
+
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = TomorrowMedium,
@@ -82,46 +85,12 @@ val Typography = Typography(
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
     ),
-    bodyLarge = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.25.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.2.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.5.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = TomorrowMedium,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-    ),
+    // Running text, buttons and labels in the system font, as in the rest of Android: it reads
+    // better at small sizes, while Tomorrow above keeps the game's character in headings and numbers
+    bodyLarge = SystemTypography.bodyLarge,
+    bodyMedium = SystemTypography.bodyMedium,
+    bodySmall = SystemTypography.bodySmall,
+    labelLarge = SystemTypography.labelLarge,
+    labelMedium = SystemTypography.labelMedium,
+    labelSmall = SystemTypography.labelSmall,
 )

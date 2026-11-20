@@ -10,10 +10,12 @@ import com.vortessence.mahjong.audio.AudioManager
 import com.vortessence.mahjong.audio.GameSounds
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.ContinueInfo
+import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.model.SavedGameState
+import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.data.repository.GameRepository
 import com.vortessence.mahjong.data.repository.GameResult
@@ -26,6 +28,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -86,8 +89,18 @@ class MahjongViewModel(
     private val _settings = MutableStateFlow(GameSettings())
     val settings: StateFlow<GameSettings> = _settings.asStateFlow()
 
+    /**
+     * The stored light or dark choice. Unlike [settings], it has no placeholder value before the
+     * store has been read, so acting on it never briefly applies the default.
+     */
+    val storedDarkMode: Flow<DarkMode> = prefsRepo.settingsFlow.map { it.darkMode }.distinctUntilChanged()
+
     private val _stats = MutableStateFlow(GameStats())
     val stats: StateFlow<GameStats> = _stats.asStateFlow()
+
+    // The time of the last won game against the best before it; null for the tutorial
+    private val _winSummary = MutableStateFlow<WinSummary?>(null)
+    val winSummary: StateFlow<WinSummary?> = _winSummary.asStateFlow()
 
     private val _savedGame = MutableStateFlow<SavedGameState?>(null)
     @Suppress("unused")
@@ -103,12 +116,14 @@ class MahjongViewModel(
                 levelIndex = levelIdx,
                 constellationName = state.constellation.name,
                 remainingTiles = state.remainingTilesCount,
+                totalTiles = state.totalTilesCount,
             )
         } else if (saved != null && saved.tiles.any { !it.isRemoved }) {
             ContinueInfo(
                 levelIndex = saved.levelIndex,
                 constellationName = ConstellationRepository.getById(saved.constellationId).name,
                 remainingTiles = saved.tiles.count { !it.isRemoved },
+                totalTiles = saved.tiles.size,
             )
         } else {
             null
@@ -299,6 +314,12 @@ class MahjongViewModel(
             isAssisted = wonState.isAssisted,
             isTutorial = TutorialScript.isTutorial(wonState),
         )
+        // From the stats as they were before this win is recorded
+        _winSummary.value = if (gameResult.isTutorial) {
+            null
+        } else {
+            _stats.value.winSummary(constellationId, gameResult.timeSeconds, gameResult.isAssisted)
+        }
         viewModelScope.launch {
             prefsRepo.recordGameWon(gameResult)
         }

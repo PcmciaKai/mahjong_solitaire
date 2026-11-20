@@ -25,7 +25,12 @@ data class ContinueInfo(
     val levelIndex: Int?,
     val constellationName: String,
     val remainingTiles: Int,
-)
+    val totalTiles: Int,
+) {
+    /** Share of the tiles already cleared, from 0 to 1. */
+    val progress: Float
+        get() = if (totalTiles > 0) 1f - (remainingTiles.toFloat() / totalTiles) else 0f
+}
 
 /**
  * Persisted snapshot of a game in progress.

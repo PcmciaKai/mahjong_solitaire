@@ -3,5 +3,7 @@
     <style name="Theme.Mahjong" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Also the splash screen background, so the app opens in its own colours -->
+        <item name="android:windowBackground">@color/app_window_background</item>
     </style>
 </resources>

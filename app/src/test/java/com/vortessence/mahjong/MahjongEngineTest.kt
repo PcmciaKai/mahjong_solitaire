@@ -2,9 +2,11 @@ package com.vortessence.mahjong
 
 import com.vortessence.mahjong.data.model.BoardTile
 import com.vortessence.mahjong.data.model.Constellation
+import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
+import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.model.Move
 import com.vortessence.mahjong.data.model.SavedGameState
 import com.vortessence.mahjong.data.model.TableSurface
@@ -458,6 +460,33 @@ class MahjongEngineTest {
     fun testClockHiddenByDefault() {
         // A ticking clock can feel stressful, so players opt in to it
         assertFalse(GameSettings().showTimer)
+    }
+
+    @Test
+    fun testWinSummaryComparesWithEarlierBest() {
+        val stats = GameStats(
+            bestTimes = mapOf("fast" to 120L, "helped" to 100L),
+            assistedBestTimes = setOf("helped"),
+        )
+
+        // First win: nothing to beat, so no "new best" badge
+        val first = stats.winSummary("new", timeSeconds = 300, isAssisted = false)
+        assertTrue(first.isFirstWin)
+        assertFalse(first.isNewBest)
+
+        assertTrue(stats.winSummary("fast", timeSeconds = 90, isAssisted = false).isNewBest)
+        assertFalse(stats.winSummary("fast", timeSeconds = 150, isAssisted = false).isNewBest)
+        // A faster time with help does not beat one without
+        assertFalse(stats.winSummary("fast", timeSeconds = 60, isAssisted = true).isNewBest)
+        // ...but any time without help beats one with it
+        val unassisted = stats.winSummary("helped", timeSeconds = 200, isAssisted = false)
+        assertTrue(unassisted.isNewBest)
+        assertEquals(100L, unassisted.previousBestSeconds)
+    }
+
+    @Test
+    fun testThemeFollowsSystemByDefault() {
+        assertEquals(DarkMode.SYSTEM, GameSettings().darkMode)
     }
 
     @Test

@@ -1,199 +1,164 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
-import com.vortessence.mahjong.ui.components.formatTime
+import com.vortessence.mahjong.ui.components.GroupHeader
+import com.vortessence.mahjong.ui.components.MahjongTopBar
+import com.vortessence.mahjong.ui.components.groupItemColors
+import com.vortessence.mahjong.ui.components.groupItemContainerColor
+import com.vortessence.mahjong.ui.components.groupItemShapes
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Gap between the overview tiles, wider than between rows so each reads as its own tile. */
+private val TileGap = 8.dp
+
+/**
+ * The overview as four tiles with large numbers, then the best times as a group of rows, under a
+ * large title that collapses as the page scrolls.
+ */
 @Composable
 fun StatsScreen(
     stats: GameStats,
     isTablet: Boolean = false,
     onBack: () -> Unit,
 ) {
-    BackHandler {
-        onBack()
-    }
-
     val winRatePercent = if (stats.gamesPlayed > 0) {
         (stats.gamesCompleted * 100) / stats.gamesPlayed
     } else 0
+    // The tutorial is untimed, so it never has a best time worth listing
+    val timedConstellations = ConstellationRepository.constellations.filter {
+        it.id != ConstellationRepository.TUTORIAL_ID && stats.bestTimes.containsKey(it.id)
+    }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.stats_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+            MahjongTopBar(
+                title = stringResource(R.string.stats_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Overview Cards (2x2 Grid)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = paddingValues.calculateBottomPadding() + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier
+                    .widthIn(max = MaxListWidth)
+                    .fillMaxSize(),
             ) {
-                StatCard(
-                    title = stringResource(R.string.stats_played),
-                    value = stats.gamesPlayed.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-                StatCard(
-                    title = stringResource(R.string.stats_completed),
-                    value = stats.gamesCompleted.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StatCard(
-                    title = stringResource(R.string.stats_win_rate),
-                    value = stringResource(R.string.stats_win_rate_value, winRatePercent),
-                    modifier = Modifier.weight(1f)
-                )
-                StatCard(
-                    title = stringResource(R.string.stats_highest_level),
-                    value = stats.highestLevel(isTablet).toString(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Best Times Section
-            Text(
-                text = stringResource(R.string.stats_best_times),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            // The tutorial is untimed, so it never has a best time worth listing
-            val timedConstellations = ConstellationRepository.constellations.filter {
-                it.id != ConstellationRepository.TUTORIAL_ID && stats.bestTimes.containsKey(it.id)
-            }
-
-            if (timedConstellations.isEmpty()) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(R.string.stats_best_times_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
-                    )
+                item(key = "overview") {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(TileGap),
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                            StatTile(
+                                icon = Icons.Rounded.SportsEsports,
+                                title = stringResource(R.string.stats_played),
+                                value = stats.gamesPlayed.toString(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatTile(
+                                icon = Icons.Rounded.Flag,
+                                title = stringResource(R.string.stats_completed),
+                                value = stats.gamesCompleted.toString(),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                            StatTile(
+                                icon = Icons.Rounded.Percent,
+                                title = stringResource(R.string.stats_win_rate),
+                                value = stringResource(R.string.stats_win_rate_value, winRatePercent),
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatTile(
+                                icon = Icons.Rounded.EmojiEvents,
+                                title = stringResource(R.string.stats_highest_level),
+                                value = stats.highestLevel(isTablet).toString(),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(timedConstellations) { constellation ->
-                        val time = stats.bestTimes[constellation.id]
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            ) {
-                                Column {
-                                    Text(
-                                        text = constellation.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    val difficulty = stringResource(constellation.difficulty.labelRes)
-                                    Text(
-                                        text = if (constellation.id in stats.assistedBestTimes) {
-                                            stringResource(
-                                                R.string.details_separator,
-                                                difficulty,
-                                                stringResource(R.string.stats_assisted)
-                                            )
-                                        } else {
-                                            difficulty
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
 
-                                if (time != null) {
-                                    Text(
-                                        text = formatTime(time),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                item(key = "best-times-header") {
+                    GroupHeader(title = stringResource(R.string.stats_best_times))
+                }
+
+                if (timedConstellations.isEmpty()) {
+                    item(key = "best-times-empty") {
+                        SegmentedListItem(
+                            shapes = groupItemShapes(index = 0, count = 1),
+                            colors = groupItemColors(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.stats_best_times_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(timedConstellations, key = { _, constellation -> constellation.id }) { index, constellation ->
+                        val time = stats.bestTimes.getValue(constellation.id)
+                        SegmentedListItem(
+                            shapes = groupItemShapes(index = index, count = timedConstellations.size),
+                            colors = groupItemColors(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            supportingContent = { Text(stringResource(constellation.difficulty.labelRes)) },
+                            trailingContent = {
+                                BestTime(seconds = time, isAssisted = constellation.id in stats.assistedBestTimes)
+                            },
+                            // Read as one item: name, difficulty and time
+                            modifier = Modifier.semantics(mergeDescendants = true) {},
+                        ) {
+                            Text(constellation.name)
                         }
                     }
                 }
@@ -202,33 +167,40 @@ fun StatsScreen(
     }
 }
 
+/** One number of the overview, large, with an icon and its label. */
 @Composable
-private fun StatCard(
+private fun StatTile(
+    icon: ImageVector,
     title: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = modifier
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = groupItemContainerColor(),
+        modifier = modifier.semantics(mergeDescendants = true) {},
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.Start
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

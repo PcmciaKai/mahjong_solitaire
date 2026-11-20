@@ -1,7 +1,11 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,14 +46,15 @@ import androidx.core.view.WindowCompat
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
+import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.TutorialStep
 import com.vortessence.mahjong.ui.components.GameIntroChip
 import com.vortessence.mahjong.ui.components.GameToolbar
 import com.vortessence.mahjong.ui.components.GameToolbarThickness
-import com.vortessence.mahjong.ui.components.GameWonDialog
+import com.vortessence.mahjong.ui.components.GameWonPanel
 import com.vortessence.mahjong.ui.components.MahjongBoard
-import com.vortessence.mahjong.ui.components.StalemateDialog
+import com.vortessence.mahjong.ui.components.StalematePanel
 import com.vortessence.mahjong.ui.components.TutorialCard
 
 /** Distance between the floating toolbar and the edge of the screen (beyond the system bars). */
@@ -67,6 +72,8 @@ fun GameScreen(
     gameState: GameState?,
     // Read lazily so the clock ticking does not recompose the whole screen
     timerSeconds: () -> Long = { 0L },
+    // The time of the won game against the best before it; null for the tutorial
+    winSummary: WinSummary? = null,
     levelIndex: Int?,
     settings: GameSettings = GameSettings(),
     tutorialStep: TutorialStep? = null,
@@ -85,9 +92,7 @@ fun GameScreen(
     onTutorialContinue: () -> Unit = {},
     onSettingsChanged: (GameSettings) -> Unit = {},
 ) {
-    BackHandler {
-        onBack()
-    }
+    // Back is handled in MahjongApp, which animates the predictive back gesture
 
     var showRestartConfirmation by rememberSaveable { mutableStateOf(false) }
 
@@ -117,7 +122,8 @@ fun GameScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (tutorialStep != null) {
+            // Makes way for the win panel once the last pair is gone
+            if (tutorialStep != null && !gameState.isWon) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -179,47 +185,73 @@ fun GameScreen(
                 )
 
                 val verticalToolbar = toolbarPosition == ToolbarPosition.END
-                GameToolbar(
-                    gameState = gameState,
-                    timerSeconds = timerSeconds,
-                    showTimer = settings.showTimer,
-                    vertical = verticalToolbar,
-                    onHintClick = onHint,
-                    onUndoClick = onUndo,
-                    onRestartClick = {
-                        // Nothing to lose before the first match, so skip the confirmation
-                        if (gameState.moveHistory.isEmpty()) onRestart() else showRestartConfirmation = true
+                // Slides off the table when the game is won or stuck, leaving the stage to the panel
+                AnimatedVisibility(
+                    visible = !gameState.isWon && !gameState.isStalemate,
+                    enter = fadeIn(),
+                    exit = fadeOut() + if (verticalToolbar) {
+                        slideOutHorizontally { it }
+                    } else {
+                        slideOutVertically { it }
                     },
-                    onMainMenuClick = onBack,
                     modifier = Modifier
                         .align(if (verticalToolbar) Alignment.CenterEnd else Alignment.BottomCenter)
                         .windowInsetsPadding(insets)
                         .padding(TOOLBAR_SCREEN_OFFSET)
+                ) {
+                    GameToolbar(
+                        gameState = gameState,
+                        timerSeconds = timerSeconds,
+                        showTimer = settings.showTimer,
+                        vertical = verticalToolbar,
+                        onHintClick = onHint,
+                        onUndoClick = onUndo,
+                        onRestartClick = {
+                            // Nothing to lose before the first match, so skip the confirmation
+                            if (gameState.moveHistory.isEmpty()) onRestart() else showRestartConfirmation = true
+                        },
+                        onMainMenuClick = onBack,
                         // Exactly as thick as the space the board keeps clear for it
-                        .then(
-                            if (verticalToolbar) {
-                                Modifier.width(GameToolbarThickness)
-                            } else {
-                                Modifier.height(GameToolbarThickness)
-                            }
-                        )
+                        modifier = if (verticalToolbar) {
+                            Modifier.width(GameToolbarThickness)
+                        } else {
+                            Modifier.height(GameToolbarThickness)
+                        }
+                    )
+                }
+            }
+
+            // The celebration, over the cleared table
+            if (gameState.isWon) {
+                GameWonPanel(
+                    gameState = gameState,
+                    winSummary = winSummary,
+                    levelIndex = levelIndex,
+                    hasNextLevel = hasNextLevel,
+                    animate = settings.animationsEnabled,
+                    onPlayAgain = onRestart,
+                    onNextLevel = onNextLevel,
+                    onChooseConstellation = onChooseConstellation,
+                    onMainMenu = onMainMenu,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(insets)
+                )
+            }
+
+            // No more moves, or no way left to clear the board
+            if (gameState.isStalemate && !gameState.isWon) {
+                StalematePanel(
+                    canUndo = gameState.moveHistory.isNotEmpty(),
+                    hasFreePairs = gameState.availablePairsCount > 0,
+                    animate = settings.animationsEnabled,
+                    onReshuffle = onReshuffle,
+                    onUndoToWinnable = onUndoToWinnable,
+                    onRestart = onRestart,
+                    insets = insets,
                 )
             }
         }
-    }
-
-    // Victory celebration dialog
-    if (gameState.isWon) {
-        GameWonDialog(
-            gameState = gameState,
-            timerSeconds = timerSeconds(),
-            levelIndex = levelIndex,
-            hasNextLevel = hasNextLevel,
-            onPlayAgain = onRestart,
-            onNextLevel = onNextLevel,
-            onChooseConstellation = onChooseConstellation,
-            onMainMenu = onMainMenu
-        )
     }
 
     if (showRestartConfirmation) {
@@ -242,17 +274,6 @@ fun GameScreen(
                     Text(stringResource(R.string.cancel))
                 }
             }
-        )
-    }
-
-    // Stalemate / no more moves dialog
-    if (gameState.isStalemate && !gameState.isWon) {
-        StalemateDialog(
-            canUndo = gameState.moveHistory.isNotEmpty(),
-            hasFreePairs = gameState.availablePairsCount > 0,
-            onReshuffle = onReshuffle,
-            onUndoToWinnable = onUndoToWinnable,
-            onRestart = onRestart
         )
     }
 }

@@ -11,11 +11,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.model.SavedGameState
 import com.vortessence.mahjong.data.model.TableSurface
 import com.vortessence.mahjong.data.model.TileSet
+import com.vortessence.mahjong.data.model.isBetterTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -67,7 +69,9 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val WORN_TILES = booleanPreferencesKey("worn_tiles")
         val TILE_SET = stringPreferencesKey("tile_set")
         val TILE_COLORWAY = intPreferencesKey("tile_colorway")
+        // Holds the table surface in old versions, kept in sync for them; see DARK_MODE for light/dark
         val THEME = stringPreferencesKey("theme")
+        val DARK_MODE = stringPreferencesKey("dark_mode")
 
         val GAMES_PLAYED = intPreferencesKey("games_played")
         val GAMES_COMPLETED = intPreferencesKey("games_completed")
@@ -138,6 +142,9 @@ class PreferencesRepository(private val context: Context) : GameRepository {
                 ?: TileSet.Default,
             tileColorway = prefs[Keys.TILE_COLORWAY] ?: 0,
             tableSurface = surface,
+            darkMode = prefs[Keys.DARK_MODE]
+                ?.let { name -> DarkMode.entries.firstOrNull { it.name == name } }
+                ?: DarkMode.SYSTEM,
         )
     }
 
@@ -183,6 +190,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             prefs[Keys.TILE_COLORWAY] = settings.tileColorway
             prefs[Keys.TABLE_SURFACE] = settings.tableSurface.name
             prefs[Keys.THEME] = settings.tableSurface.name
+            prefs[Keys.DARK_MODE] = settings.darkMode.name
         }
     }
 
@@ -221,11 +229,12 @@ class PreferencesRepository(private val context: Context) : GameRepository {
                 val bestTimes = parseBestTimes(prefs[Keys.BEST_TIMES] ?: "")
                 val new = BestTime(result.timeSeconds, result.isAssisted)
                 val existing = bestTimes[result.constellationId]
-                val isBetter = when {
-                    existing == null -> true
-                    existing.isAssisted != new.isAssisted -> !new.isAssisted
-                    else -> new.seconds < existing.seconds
-                }
+                val isBetter = isBetterTime(
+                    seconds = new.seconds,
+                    isAssisted = new.isAssisted,
+                    bestSeconds = existing?.seconds,
+                    bestIsAssisted = existing?.isAssisted ?: false,
+                )
                 if (isBetter) {
                     bestTimes[result.constellationId] = new
                 }

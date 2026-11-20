@@ -77,6 +77,13 @@
     <string name="won_next_level">Next Level</string>
     <string name="won_play_again">Play Again</string>
     <string name="won_main_menu">Main Menu</string>
+    <string name="won_new_best">New best time</string>
+    <string name="won_previous_best">Previous best: %1$s</string>
+    <string name="won_first_completion">Solved for the first time</string>
+    <plurals name="won_moves">
+        <item quantity="one">%d move</item>
+        <item quantity="other">%d moves</item>
+    </plurals>
 
     <!-- Stalemate dialog -->
     <string name="stalemate_title">No Available Moves</string>
@@ -88,17 +95,18 @@
     <string name="stalemate_restart">Restart Constellation</string>
 
     <!-- Level select -->
-    <string name="levels_title">Levels Progression</string>
+    <string name="levels_title">Levels</string>
+    <string name="level_number">Level %1$d</string>
 
     <!-- Constellation select -->
     <string name="constellations_title">Constellations</string>
     <string name="filter_all_difficulties">All Difficulties</string>
     <string name="filter_all_layouts">All Layouts</string>
-    <string name="filter_phone">📱 Phone (Vertical)</string>
-    <string name="filter_tablet">💻 Classic / Tablet (Wide)</string>
-    <string name="layout_tutorial">🎓 Tutorial</string>
-    <string name="layout_phone">📱 Phone</string>
-    <string name="layout_tablet">💻 Tablet</string>
+    <string name="filter_phone">Phone (tall)</string>
+    <string name="filter_tablet">Classic / tablet (wide)</string>
+    <string name="layout_tutorial">Tutorial</string>
+    <string name="layout_phone">Phone</string>
+    <string name="layout_tablet">Tablet</string>
     <string name="constellation_details">%1$s • %2$s • %3$s</string>
     <string name="best_time_long">Best time: %1$s</string>
     <string name="best_time_long_assisted">Best time: %1$s (assisted)</string>
@@ -133,6 +141,11 @@
     <string name="settings_vibration">Vibration &amp; Haptics</string>
     <string name="settings_vibration_summary">Gentle physical feedback on tile selection and matches</string>
     <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_dark_mode">Theme</string>
+    <string name="settings_dark_mode_summary">Colours of the menus. The table looks the same in both.</string>
+    <string name="settings_dark_mode_system">System</string>
+    <string name="settings_dark_mode_light">Light</string>
+    <string name="settings_dark_mode_dark">Dark</string>
     <string name="settings_table_surface">Table Surface</string>
     <string name="settings_table_surface_summary">Material surface of the playing table</string>
     <string name="settings_lamp_lighting">Lamp Lighting</string>
@@ -182,6 +195,7 @@
     <string name="settings_corner_index">Draw Corner Index</string>
     <string name="settings_corner_index_summary">Display corner numbers and letters on tiles for easy reading</string>
     <string name="settings_support">♥︎ Support this app</string>
+    <string name="settings_support_row">Support this app</string>
 
     <!-- Support dialog -->
     <string name="support_message">I\'m very glad that you like this app. This app is open-source and will always be free, but I\'d be happy if you were to buy me a coffee.\n\nUnfortunately, due to Google\'s policies, I can\'t just add a button that would link to a page where you can easily donate. I\'m sure that if you can find this project on my GitHub (PcmciaKai), you can also find a way to leave a tip.</string>

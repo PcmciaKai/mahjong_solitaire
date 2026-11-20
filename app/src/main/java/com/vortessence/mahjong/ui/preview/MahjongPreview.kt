@@ -16,8 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
+import com.vortessence.mahjong.data.model.Move
 import com.vortessence.mahjong.data.model.TableSurface
+import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.ui.components.MahjongBoard
@@ -101,6 +104,97 @@ fun GameScreenPreview() {
             timerSeconds = { 187L },
             levelIndex = 6,
             settings = GameSettings(tableSurface = TableSurface.LEATHER_MAT),
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
+    }
+}
+
+@Preview(name = "Portrait", widthDp = 412, heightDp = 915)
+@Preview(name = "Landscape", widthDp = 915, heightDp = 412)
+@Composable
+fun GameWonPreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("celadon_hourglass"))
+    val won = state.copy(
+        tiles = state.tiles.map { it.copy(isRemoved = true) },
+        movesCount = 40,
+        isWon = true,
+    )
+
+    MahjongTheme(darkMode = DarkMode.DARK) {
+        GameScreen(
+            gameState = won,
+            winSummary = WinSummary(timeSeconds = 187L, previousBestSeconds = 214L, isNewBest = true),
+            levelIndex = 6,
+            settings = GameSettings(tableSurface = TableSurface.LEATHER_MAT, animationsEnabled = false),
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
+    }
+}
+
+/** Light theme, first time solved, with help, and no next level to go to. */
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+fun GameWonLightPreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("jade_pillar"))
+    val won = state.copy(
+        tiles = state.tiles.map { it.copy(isRemoved = true) },
+        movesCount = 21,
+        hintsUsed = 2,
+        undosUsed = 1,
+        isWon = true,
+    )
+
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        GameScreen(
+            gameState = won,
+            winSummary = WinSummary(timeSeconds = 95L, previousBestSeconds = null, isNewBest = false),
+            levelIndex = null,
+            settings = GameSettings(animationsEnabled = false),
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
+    }
+}
+
+@Preview(name = "Portrait", widthDp = 360, heightDp = 800)
+@Preview(name = "Landscape", widthDp = 915, heightDp = 412)
+@Composable
+fun StalematePreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("jade_pillar"))
+    val stuck = state.copy(
+        moveHistory = listOf(Move(0, 1)),
+        isStalemate = true,
+        availablePairsCount = 1,
+    )
+
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        GameScreen(
+            gameState = stuck,
+            levelIndex = 1,
+            settings = GameSettings(animationsEnabled = false),
             onBack = {},
             onTileClick = {},
             onHint = {},

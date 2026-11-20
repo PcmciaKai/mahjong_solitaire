@@ -10,6 +10,13 @@ enum class TableSurface(@param:StringRes val labelRes: Int, @param:StringRes val
     CARD_TABLE(R.string.surface_card_table, R.string.surface_card_table_description),
 }
 
+/** Light or dark colours for the menus and dialogs; the table itself looks the same in both. */
+enum class DarkMode(@param:StringRes val labelRes: Int) {
+    SYSTEM(R.string.settings_dark_mode_system),
+    LIGHT(R.string.settings_dark_mode_light),
+    DARK(R.string.settings_dark_mode_dark),
+}
+
 @Suppress("unused")
 typealias AppTheme = TableSurface
 
@@ -33,6 +40,7 @@ data class GameSettings(
     /** Index into the colour variants of [tileSet]; out of range falls back to the first one. */
     val tileColorway: Int = 0,
     val tableSurface: TableSurface = TableSurface.GREEN_MAT,
+    val darkMode: DarkMode = DarkMode.SYSTEM,
 ) {
     val theme: TableSurface get() = tableSurface
 }

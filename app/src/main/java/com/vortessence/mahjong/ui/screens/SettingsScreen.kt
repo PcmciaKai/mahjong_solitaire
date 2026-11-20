@@ -1,44 +1,61 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Highlight
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WbIncandescent
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,379 +64,381 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
+import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.TableSurface
 import com.vortessence.mahjong.data.model.TileSet
+import com.vortessence.mahjong.ui.components.GroupHeader
+import com.vortessence.mahjong.ui.components.MahjongTopBar
 import com.vortessence.mahjong.ui.components.SupportDialog
+import com.vortessence.mahjong.ui.components.groupItemColors
+import com.vortessence.mahjong.ui.components.groupItemContainerColor
+import com.vortessence.mahjong.ui.components.groupItemShapes
+import com.vortessence.mahjong.ui.components.TableSurfacePreview
 import com.vortessence.mahjong.ui.components.tiles.TileMaterials
 import com.vortessence.mahjong.ui.components.tiles.TileSetPreview
 import com.vortessence.mahjong.ui.components.tiles.rememberTileLook
-import com.vortessence.mahjong.ui.components.TableSurfacePreview
-import androidx.compose.ui.unit.Dp
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Where the text of a list item starts: its padding, the icon and the gap after it. */
+private val ItemTextIndent = 56.dp
+
+/** A row in a settings group, given the shape for its place in the group. */
+private typealias SettingsItem = @Composable (shapes: ListItemShapes) -> Unit
+
+/**
+ * Settings in the style of Android 16 and 17: grouped rows with small gaps between them, rounded
+ * at the ends of each group, under a large title that collapses as the page scrolls.
+ */
 @Composable
 fun SettingsScreen(
     settings: GameSettings,
     onSettingsChanged: (GameSettings) -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler {
-        onBack()
-    }
-
     var showSupportDialog by remember { mutableStateOf(false) }
 
     if (showSupportDialog) {
         SupportDialog(onDismiss = { showSupportDialog = false })
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+            MahjongTopBar(
+                title = stringResource(R.string.settings_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Audio Section
-            SettingsSectionHeader(title = stringResource(R.string.settings_section_audio))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    // Inside the scrolling content, so the list runs on under the navigation bar
+                    .padding(paddingValues)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    // Game Sounds Toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_sounds),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_sounds_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                SettingsGroup(
+                    title = stringResource(R.string.settings_section_audio),
+                    items = buildList {
+                        add { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                title = stringResource(R.string.settings_sounds),
+                                summary = stringResource(R.string.settings_sounds_summary),
+                                checked = settings.soundEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(soundEnabled = it)) },
                             )
                         }
-                        Switch(
-                            checked = settings.soundEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(soundEnabled = it)) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
-                        )
-                    }
-
-                    if (settings.soundEnabled) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.settings_sound_volume, (settings.soundVolume * 100).toInt()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
-                            value = settings.soundVolume,
-                            onValueChange = { onSettingsChanged(settings.copy(soundVolume = it)) },
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Background Music Toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_music),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_music_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (settings.soundEnabled) {
+                            add { shapes ->
+                                VolumeItem(
+                                    shapes = shapes,
+                                    labelRes = R.string.settings_sound_volume,
+                                    volume = settings.soundVolume,
+                                    onVolumeChange = { onSettingsChanged(settings.copy(soundVolume = it)) },
+                                )
+                            }
+                        }
+                        add { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.MusicNote,
+                                title = stringResource(R.string.settings_music),
+                                summary = stringResource(R.string.settings_music_summary),
+                                checked = settings.musicEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(musicEnabled = it)) },
                             )
                         }
-                        Switch(
-                            checked = settings.musicEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(musicEnabled = it)) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
-                        )
-                    }
+                        if (settings.musicEnabled) {
+                            add { shapes ->
+                                VolumeItem(
+                                    shapes = shapes,
+                                    labelRes = R.string.settings_music_volume,
+                                    volume = settings.musicVolume,
+                                    onVolumeChange = { onSettingsChanged(settings.copy(musicVolume = it)) },
+                                )
+                            }
+                        }
+                    },
+                )
 
-                    if (settings.musicEnabled) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.settings_music_volume, (settings.musicVolume * 100).toInt()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
-                            value = settings.musicVolume,
-                            onValueChange = { onSettingsChanged(settings.copy(musicVolume = it)) },
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary
+                SettingsGroup(
+                    title = stringResource(R.string.settings_section_gameplay),
+                    items = listOf(
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.Highlight,
+                                title = stringResource(R.string.settings_highlight_free),
+                                summary = stringResource(R.string.settings_highlight_free_summary),
+                                checked = settings.highlightFreeTiles,
+                                onCheckedChange = { onSettingsChanged(settings.copy(highlightFreeTiles = it)) },
                             )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.ZoomOutMap,
+                                title = stringResource(R.string.settings_auto_zoom),
+                                summary = stringResource(R.string.settings_auto_zoom_summary),
+                                checked = settings.autoZoomEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(autoZoomEnabled = it)) },
+                            )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.Schedule,
+                                title = stringResource(R.string.settings_show_timer),
+                                summary = stringResource(R.string.settings_show_timer_summary),
+                                checked = settings.showTimer,
+                                onCheckedChange = { onSettingsChanged(settings.copy(showTimer = it)) },
+                            )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.Vibration,
+                                title = stringResource(R.string.settings_vibration),
+                                summary = stringResource(R.string.settings_vibration_summary),
+                                checked = settings.vibrationEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(vibrationEnabled = it)) },
+                            )
+                        },
+                    ),
+                )
+
+                SettingsGroup(
+                    title = stringResource(R.string.settings_section_appearance),
+                    items = listOf(
+                        { shapes ->
+                            CustomItem(shapes) {
+                                DarkModePicker(settings = settings, onSettingsChanged = onSettingsChanged)
+                            }
+                        },
+                        { shapes ->
+                            CustomItem(shapes) {
+                                TableSurfacePicker(settings = settings, onSettingsChanged = onSettingsChanged)
+                            }
+                        },
+                        { shapes ->
+                            CustomItem(shapes) {
+                                TileSetPicker(settings = settings, onSettingsChanged = onSettingsChanged)
+                            }
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.WbIncandescent,
+                                title = stringResource(R.string.settings_lamp_lighting),
+                                summary = stringResource(R.string.settings_lamp_lighting_summary),
+                                checked = settings.lampLightingEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(lampLightingEnabled = it)) },
+                            )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.History,
+                                title = stringResource(R.string.settings_worn_tiles),
+                                summary = stringResource(R.string.settings_worn_tiles_summary),
+                                checked = settings.wornTilesEnabled,
+                                onCheckedChange = { onSettingsChanged(settings.copy(wornTilesEnabled = it)) },
+                            )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.Numbers,
+                                title = stringResource(R.string.settings_corner_index),
+                                summary = stringResource(R.string.settings_corner_index_summary),
+                                checked = settings.showCornerIndex,
+                                onCheckedChange = { onSettingsChanged(settings.copy(showCornerIndex = it)) },
+                            )
+                        },
+                    ),
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+                SegmentedListItem(
+                    onClick = { showSupportDialog = true },
+                    shapes = groupItemShapes(index = 0, count = 1),
+                    colors = groupItemColors(),
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
                         )
-                    }
+                    },
+                    trailingContent = {
+                        Icon(imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_support_row))
                 }
             }
+        }
+    }
+}
 
-            // Gameplay Section
-            SettingsSectionHeader(title = stringResource(R.string.settings_section_gameplay))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
+@Composable
+private fun SettingsGroup(title: String, items: List<SettingsItem>) {
+    GroupHeader(title = title)
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        items.forEachIndexed { index, item ->
+            item(groupItemShapes(index = index, count = items.size))
+        }
+    }
+}
+
+/** A setting that is on or off. The whole row toggles it, as in the system settings. */
+@Composable
+private fun SwitchItem(
+    shapes: ListItemShapes,
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    SegmentedListItem(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        shapes = shapes,
+        colors = groupItemColors(),
+        leadingContent = { Icon(imageVector = icon, contentDescription = null) },
+        supportingContent = { Text(summary) },
+        // Not clickable on its own: the row is the toggle
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+    ) {
+        Text(title)
+    }
+}
+
+/** A row with content of its own, such as a picker, in the same shape and colour as the others. */
+@Composable
+private fun CustomItem(shapes: ListItemShapes, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = shapes.shape,
+        color = groupItemContainerColor(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), content = content)
+    }
+}
+
+/**
+ * A volume slider under its switch, lined up with the text of the rows. It keeps its own value
+ * while dragging, so the round trip through the saved settings cannot make it stutter.
+ */
+@Composable
+private fun VolumeItem(
+    shapes: ListItemShapes,
+    labelRes: Int,
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+) {
+    val state = remember { SliderState(value = volume) }
+    Surface(
+        shape = shapes.shape,
+        color = groupItemContainerColor(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(start = ItemTextIndent, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
+            Text(
+                text = stringResource(labelRes, (state.value * 100).toInt()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                state = state,
+                onValueChange = {
+                    state.value = it
+                    onVolumeChange(it)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickerHeader(title: String, summary: String) {
+    Text(text = title, style = MaterialTheme.typography.bodyLarge)
+    Text(
+        text = summary,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+}
+
+/** System, light or dark colours, as a connected button group. */
+@Composable
+private fun DarkModePicker(
+    settings: GameSettings,
+    onSettingsChanged: (GameSettings) -> Unit,
+) {
+    PickerHeader(
+        title = stringResource(R.string.settings_dark_mode),
+        summary = stringResource(R.string.settings_dark_mode_summary),
+    )
+
+    val modes = DarkMode.entries
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+    ) {
+        modes.forEachIndexed { index, mode ->
+            val selected = mode == settings.darkMode
+            ToggleButton(
+                checked = selected,
+                onCheckedChange = { if (!selected) onSettingsChanged(settings.copy(darkMode = mode)) },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                // The default unselected colour is the same as the row's, which would hide them
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { role = Role.RadioButton }
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    // Highlight Selectable Tiles
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_highlight_free),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_highlight_free_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.highlightFreeTiles,
-                            onCheckedChange = { onSettingsChanged(settings.copy(highlightFreeTiles = it)) }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Auto-Zoom
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_auto_zoom),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_auto_zoom_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.autoZoomEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(autoZoomEnabled = it)) }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Clock
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_show_timer),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_show_timer_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.showTimer,
-                            onCheckedChange = { onSettingsChanged(settings.copy(showTimer = it)) }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Vibration / Haptics
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_vibration),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_vibration_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.vibrationEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(vibrationEnabled = it)) }
-                        )
-                    }
-                }
-            }
-
-            // Appearance / Theme Section
-            SettingsSectionHeader(title = stringResource(R.string.settings_section_appearance))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    TableSurfacePicker(settings = settings, onSettingsChanged = onSettingsChanged)
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    TileSetPicker(settings = settings, onSettingsChanged = onSettingsChanged)
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Lamp lighting
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_lamp_lighting),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_lamp_lighting_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.lampLightingEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(lampLightingEnabled = it)) }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Worn tiles
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_worn_tiles),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_worn_tiles_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.wornTilesEnabled,
-                            onCheckedChange = { onSettingsChanged(settings.copy(wornTilesEnabled = it)) }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    // Tile Corner Index Toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_corner_index),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_corner_index_summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.showCornerIndex,
-                            onCheckedChange = { onSettingsChanged(settings.copy(showCornerIndex = it)) }
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = { showSupportDialog = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.settings_support))
+                Icon(
+                    imageVector = when (mode) {
+                        DarkMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                        DarkMode.LIGHT -> Icons.Rounded.LightMode
+                        DarkMode.DARK -> Icons.Rounded.DarkMode
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(ToggleButtonDefaults.IconSize)
+                )
+                Spacer(modifier = Modifier.width(ToggleButtonDefaults.IconSpacing))
+                Text(stringResource(mode.labelRes), maxLines = 1)
             }
         }
     }
@@ -434,17 +453,10 @@ private fun TableSurfacePicker(
     settings: GameSettings,
     onSettingsChanged: (GameSettings) -> Unit,
 ) {
-    Text(
-        text = stringResource(R.string.settings_table_surface),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Medium
+    PickerHeader(
+        title = stringResource(R.string.settings_table_surface),
+        summary = stringResource(R.string.settings_table_surface_summary),
     )
-    Text(
-        text = stringResource(R.string.settings_table_surface_summary),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(modifier = Modifier.height(10.dp))
 
     val tileLook = rememberTileLook(
         set = settings.tileSet,
@@ -472,7 +484,7 @@ private fun TableSurfacePicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(124.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
         }
@@ -481,7 +493,7 @@ private fun TableSurfacePicker(
     Spacer(modifier = Modifier.height(8.dp))
     Text(
         text = stringResource(settings.tableSurface.descriptionRes),
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
@@ -495,7 +507,7 @@ private fun PreviewCard(
     onClick: () -> Unit,
     preview: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -537,17 +549,10 @@ private fun TileSetPicker(
     settings: GameSettings,
     onSettingsChanged: (GameSettings) -> Unit,
 ) {
-    Text(
-        text = stringResource(R.string.settings_tile_set),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Medium
+    PickerHeader(
+        title = stringResource(R.string.settings_tile_set),
+        summary = stringResource(R.string.settings_tile_set_summary),
     )
-    Text(
-        text = stringResource(R.string.settings_tile_set_summary),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(modifier = Modifier.height(10.dp))
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = settings.tileSet.ordinal)
     LazyRow(
@@ -571,7 +576,7 @@ private fun TileSetPicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(62.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
         }
@@ -580,7 +585,7 @@ private fun TileSetPicker(
     Spacer(modifier = Modifier.height(8.dp))
     Text(
         text = stringResource(settings.tileSet.descriptionRes),
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
@@ -609,15 +614,4 @@ private fun TileSetPicker(
             }
         }
     }
-}
-
-@Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-    )
 }

@@ -1,213 +1,301 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.TabletAndroid
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
-import com.vortessence.mahjong.ui.components.formatTime
-import com.vortessence.mahjong.ui.theme.GoldAccent
+import com.vortessence.mahjong.ui.components.MahjongTopBar
+import com.vortessence.mahjong.ui.components.groupItemColors
+import com.vortessence.mahjong.ui.components.groupItemShapes
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Every constellation, in groups by difficulty, with filters for difficulty and for the shape of
+ * screen it was made for. The filters scroll with the list, so the title can collapse.
+ */
 @Composable
 fun ConstellationSelectScreen(
     stats: GameStats,
     onConstellationSelected: (Constellation) -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler {
-        onBack()
-    }
+    var difficultyFilter by rememberSaveable { mutableStateOf<Difficulty?>(null) }
+    // true: made for phones (portrait), false: for tablets and the classic wide layout
+    var layoutFilter by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
-    var selectedDifficultyFilter by remember { mutableStateOf<Difficulty?>(null) }
-    var selectedLayoutFilter by remember { mutableStateOf<Boolean?>(null) }
-
-    val filteredConstellations = remember(selectedDifficultyFilter, selectedLayoutFilter) {
-        ConstellationRepository.constellations.filter { constellation ->
-            val matchDifficulty = (selectedDifficultyFilter == null) || (constellation.difficulty == selectedDifficultyFilter)
-            val isTutorial = constellation.id == ConstellationRepository.TUTORIAL_ID
-            val matchLayout = isTutorial || (selectedLayoutFilter == null) || (constellation.isPortraitOptimized == selectedLayoutFilter)
-            matchDifficulty && matchLayout
-        }
+    val groups = remember(difficultyFilter, layoutFilter) {
+        ConstellationRepository.constellations
+            .filter { constellation ->
+                val isTutorial = constellation.id == ConstellationRepository.TUTORIAL_ID
+                (difficultyFilter == null || constellation.difficulty == difficultyFilter) &&
+                    (isTutorial || layoutFilter == null || constellation.isPortraitOptimized == layoutFilter)
+            }
+            // Grouped by difficulty, keeping the order of the catalogue within each group
+            .sortedBy { it.difficulty.ordinal }
+            .runsBy { it.difficulty }
     }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.constellations_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+            MahjongTopBar(
+                title = stringResource(R.string.constellations_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Difficulty Filter Chips
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedDifficultyFilter == null,
-                        onClick = { selectedDifficultyFilter = null },
-                        label = { Text(stringResource(R.string.filter_all_difficulties)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-                items(Difficulty.entries.toTypedArray()) { diff ->
-                    FilterChip(
-                        selected = selectedDifficultyFilter == diff,
-                        onClick = {
-                            selectedDifficultyFilter = if (selectedDifficultyFilter == diff) null else diff
-                        },
-                        label = { Text(stringResource(diff.labelRes)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-            }
-
-            // Layout Filter Chips
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedLayoutFilter == null,
-                        onClick = { selectedLayoutFilter = null },
-                        label = { Text(stringResource(R.string.filter_all_layouts)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedLayoutFilter == true,
-                        onClick = {
-                            selectedLayoutFilter = if (selectedLayoutFilter == true) null else true
-                        },
-                        label = { Text(stringResource(R.string.filter_phone)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedLayoutFilter == false,
-                        onClick = {
-                            selectedLayoutFilter = if (selectedLayoutFilter == false) null else false
-                        },
-                        label = { Text(stringResource(R.string.filter_tablet)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    )
-                }
-            }
-
-            // Constellations List
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(
+                    start = ListMargin,
+                    end = ListMargin,
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = paddingValues.calculateBottomPadding() + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier
+                    .widthIn(max = MaxListWidth)
+                    .fillMaxSize(),
             ) {
-                items(filteredConstellations) { constellation ->
-                    val isCompleted = stats.completedConstellations.contains(constellation.id)
-                    val bestTime = stats.bestTimes[constellation.id]
-
-                    ConstellationCard(
-                        constellation = constellation,
-                        isCompleted = isCompleted,
-                        // The tutorial is untimed
-                        bestTime = bestTime.takeIf { constellation.id != ConstellationRepository.TUTORIAL_ID },
-                        isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
-                        onClick = { onConstellationSelected(constellation) }
+                item(key = "filters") {
+                    Filters(
+                        difficulty = difficultyFilter,
+                        layout = layoutFilter,
+                        onDifficultyChange = { difficultyFilter = it },
+                        onLayoutChange = { layoutFilter = it },
                     )
+                }
+                groups.forEach { group ->
+                    val difficulty = group.first().difficulty
+                    difficultyHeader(key = "header-${difficulty.name}", difficulty = difficulty)
+                    itemsIndexed(group, key = { _, constellation -> constellation.id }) { index, constellation ->
+                        ConstellationRow(
+                            constellation = constellation,
+                            isCompleted = constellation.id in stats.completedConstellations,
+                            // The tutorial is untimed
+                            bestTime = stats.bestTimes[constellation.id]
+                                .takeIf { constellation.id != ConstellationRepository.TUTORIAL_ID },
+                            isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
+                            index = index,
+                            count = group.size,
+                            onClick = { onConstellationSelected(constellation) },
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * Two rows of filter chips. A selected chip is tapped again to clear it; "All" clears too, and is
+ * shown selected while nothing is filtered.
+ */
+@Composable
+private fun Filters(
+    difficulty: Difficulty?,
+    layout: Boolean?,
+    onDifficultyChange: (Difficulty?) -> Unit,
+    onLayoutChange: (Boolean?) -> Unit,
+) {
+    Column(modifier = Modifier.padding(top = 4.dp)) {
+        ChipRow {
+            FilterOption(
+                label = stringResource(R.string.filter_all_difficulties),
+                selected = difficulty == null,
+                onClick = { onDifficultyChange(null) },
+            )
+            Difficulty.entries.forEach { option ->
+                FilterOption(
+                    label = stringResource(option.labelRes),
+                    selected = difficulty == option,
+                    onClick = { onDifficultyChange(if (difficulty == option) null else option) },
+                )
+            }
+        }
+        ChipRow {
+            FilterOption(
+                label = stringResource(R.string.filter_all_layouts),
+                selected = layout == null,
+                onClick = { onLayoutChange(null) },
+            )
+            FilterOption(
+                label = stringResource(R.string.filter_phone),
+                icon = Icons.Rounded.Smartphone,
+                selected = layout == true,
+                onClick = { onLayoutChange(if (layout == true) null else true) },
+            )
+            FilterOption(
+                label = stringResource(R.string.filter_tablet),
+                icon = Icons.Rounded.TabletAndroid,
+                selected = layout == false,
+                onClick = { onLayoutChange(if (layout == false) null else false) },
+            )
+        }
+    }
+}
+
+/**
+ * A sideways-scrolling row of chips that runs to the edges of the screen, past the list's
+ * margin, while its first chip still lines up with the list.
+ */
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .bleedHorizontally(ListMargin)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = ListMargin),
+    ) {
+        content()
+    }
+}
+
+/** Widens the content by [amount] on both sides, beyond the padding of its parent. */
+private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurable, constraints ->
+    val extra = amount.roundToPx() * 2
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = constraints.maxWidth + extra,
+            maxWidth = constraints.maxWidth + extra,
+        )
+    )
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(-amount.roundToPx(), 0)
+    }
+}
+
+private val ListMargin = 16.dp
+
+@Composable
+private fun FilterOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = when {
+            selected -> {
+                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+            }
+            icon != null -> {
+                { Icon(icon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+            }
+            else -> null
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
+}
+
+@Composable
+private fun ConstellationRow(
+    constellation: Constellation,
+    isCompleted: Boolean,
+    bestTime: Long?,
+    isBestTimeAssisted: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val isTutorial = constellation.id == ConstellationRepository.TUTORIAL_ID
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = groupItemShapes(index = index, count = count),
+        colors = groupItemColors(),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = { ConstellationBadge(constellation = constellation, isCompleted = isCompleted) },
+        overlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = when {
+                        isTutorial -> Icons.Rounded.School
+                        constellation.isPortraitOptimized -> Icons.Rounded.Smartphone
+                        else -> Icons.Rounded.TabletAndroid
+                    },
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .size(14.dp),
+                )
+                Text(
+                    stringResource(
+                        R.string.details_separator,
+                        stringResource(layoutLabelRes(constellation)),
+                        pluralStringResource(R.plurals.tile_count, constellation.tileCount, constellation.tileCount),
+                    )
+                )
+            }
+        },
+        supportingContent = {
+            Text(constellation.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        },
+        trailingContent = bestTime?.let { seconds ->
+            { BestTime(seconds = seconds, isAssisted = isBestTimeAssisted) }
+        },
+    ) {
+        Text(constellation.name)
     }
 }
 
@@ -217,113 +305,34 @@ private fun layoutLabelRes(constellation: Constellation): Int = when {
     else -> R.string.layout_tablet
 }
 
+/** The first letter of the name, or a tick on a scalloped Expressive shape once solved. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConstellationCard(
-    constellation: Constellation,
-    isCompleted: Boolean,
-    bestTime: Long?,
-    isBestTimeAssisted: Boolean,
-    onClick: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+private fun ConstellationBadge(constellation: Constellation, isCompleted: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .size(44.dp)
+            .background(
+                color = colors.primary.copy(alpha = 0.14f),
+                shape = if (isCompleted) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+            ),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            // Emblem / Check badge
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isCompleted)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isCompleted) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.completed),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Text(
-                        text = constellation.name.first().toString(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = constellation.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    repeat(constellation.difficulty.stars) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = GoldAccent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.constellation_details,
-                            stringResource(layoutLabelRes(constellation)),
-                            stringResource(constellation.difficulty.labelRes),
-                            pluralStringResource(R.plurals.tile_count, constellation.tileCount, constellation.tileCount)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = constellation.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    maxLines = 2
-                )
-
-                if (bestTime != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            if (isBestTimeAssisted) R.string.best_time_long_assisted else R.string.best_time_long,
-                            formatTime(bestTime)
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+        if (isCompleted) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.completed),
+                tint = colors.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            Text(
+                text = constellation.name.first().toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.primary,
+            )
         }
     }
 }

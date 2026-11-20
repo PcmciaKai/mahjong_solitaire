@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- The background of the app's light theme, for the splash screen and the very first frame -->
+    <color name="app_window_background">#FFE9E1DA</color>
 </resources>

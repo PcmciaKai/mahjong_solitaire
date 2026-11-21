@@ -47,19 +47,22 @@ val MahjongColorScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE4DCD4),
     inverseSurface = AppThemeText,
     inverseOnSurface = Color(0xFFF4EFEA),
-    inversePrimary = Color(0xFFFFB4AA),
+    inversePrimary = DarkThemePrimary,
 )
 
 /**
- * The same warm palette at night: brown-black instead of beige, with the cinnabar red lightened so
- * it stays readable. As in the light scheme, `surface` is the card colour and sits a step above
- * `background`.
+ * The same warm palette at night: brown-black instead of beige. The red stays the dragon's
+ * cinnabar with white on it, as in the light theme, rather than Material's usual pastel tone; it
+ * is only a touch brighter, so red headings and times still read on the dark background (about
+ * 3.8:1 there, 4.7:1 for white text on it). As in the light scheme, `surface` is the card colour
+ * and sits a step above `background`.
  */
 val MahjongDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFFFB4AA),
-    onPrimary = Color(0xFF5F1412),
+    primary = DarkThemePrimary,
+    onPrimary = Color.White,
+    // The deep red of the dragon behind the main menu
     primaryContainer = Color(0xFF7A2A27),
-    onPrimaryContainer = Color(0xFFFFDAD5),
+    onPrimaryContainer = Color(0xFFF4EFEA),
     secondary = Color(0xFFD5C4B7),
     onSecondary = Color(0xFF392E26),
     secondaryContainer = Color(0xFF4A3F37),

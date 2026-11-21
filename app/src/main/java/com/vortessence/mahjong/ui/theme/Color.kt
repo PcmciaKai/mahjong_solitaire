@@ -60,6 +60,8 @@ val AppThemeBorder = Color(0xFF363636)
 val AppThemePrimary = Color(0xFFB93C3C)
 val AppThemeSecondary = Color(0xFF5C554E)
 val AppThemeTertiary = Color(0xFF1E5E52)
+// The same cinnabar, a touch brighter for the dark theme's background
+val DarkThemePrimary = Color(0xFFCB463F)
 
 // Wood Table Surface
 val WoodTableCenter = Color(0xFF422618)

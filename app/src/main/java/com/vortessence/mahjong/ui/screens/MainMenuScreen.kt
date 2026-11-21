@@ -331,6 +331,7 @@ private fun MenuOutlinedButton(
 @Composable
 private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val red = dragonRed()
     val title = info.levelIndex?.let {
         stringResource(R.string.level_title, it, info.constellationName)
     } ?: info.constellationName
@@ -356,7 +357,7 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                 Text(
                     text = stringResource(R.string.menu_continue),
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.inversePrimary,
+                    color = colors.inverseOnSurface.copy(alpha = 0.75f),
                 )
                 Text(
                     text = title,
@@ -367,7 +368,7 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                 Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                 LinearWavyProgressIndicator(
                     progress = { info.progress },
-                    color = colors.inversePrimary,
+                    color = red.container,
                     trackColor = colors.inverseOnSurface.copy(alpha = 0.24f),
                     // A still wave: the menu should feel calm
                     waveSpeed = 0.dp,
@@ -389,12 +390,12 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(56.dp)
-                    .background(colors.inversePrimary, CircleShape),
+                    .background(red.container, CircleShape),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = colors.inverseSurface,
+                    tint = red.content,
                     modifier = Modifier.size(32.dp),
                 )
             }

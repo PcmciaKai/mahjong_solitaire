@@ -1,8 +1,7 @@
 package com.vortessence.mahjong.ui.components.tiles
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import com.vortessence.mahjong.ui.components.Lamp
+import com.vortessence.mahjong.ui.components.LampSpot
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,7 +54,7 @@ class TileLook(
         end = Offset(TileSpace.WIDTH, TileSpace.HEIGHT),
     )
 
-    private var reflectionCanvas = Size.Unspecified
+    private var reflectionLamp: LampSpot? = null
     private var reflectionBrush: Brush? = null
 
     /**
@@ -64,19 +63,19 @@ class TileLook(
      * rather than the same spot repeated on every tile. Broad and faint on waxy materials, smaller
      * and brighter on glassy ones.
      */
-    fun reflectionBrush(canvas: Size): Brush? {
+    fun reflectionBrush(lamp: LampSpot): Brush? {
         if (gloss < 0.01f) return null
-        if (canvas != reflectionCanvas) {
+        if (lamp != reflectionLamp) {
             val sharp = material.glossSharpness
             val strength = gloss * 0.75f
-            reflectionCanvas = canvas
+            reflectionLamp = lamp
             reflectionBrush = Brush.radialGradient(
                 0f to Color.White.copy(alpha = strength),
                 0.3f to Color.White.copy(alpha = strength * (0.6f - (0.3f * sharp))),
                 0.65f to Color.White.copy(alpha = strength * (0.18f * (1f - sharp))),
                 1f to Color.White.copy(alpha = 0f),
-                center = Lamp.center(canvas),
-                radius = Lamp.reach(canvas) * (0.95f - (0.5f * sharp)),
+                center = lamp.center,
+                radius = lamp.reach * (0.95f - (0.5f * sharp)),
             )
         }
         return reflectionBrush

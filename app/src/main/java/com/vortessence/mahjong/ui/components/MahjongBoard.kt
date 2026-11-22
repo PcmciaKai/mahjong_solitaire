@@ -10,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -112,6 +116,9 @@ private const val AUTO_ZOOM_MIN_TILES_ACROSS = 8f
 private const val MATCH_ANIMATION_MS = 600
 private const val MATCH_LIFT_END = 0.25f
 private const val MATCH_IMPACT = 0.70f
+
+/** How far the hint's glow reaches beyond its tile, per tile width, with room to spare. */
+private const val HINT_GLOW_REACH = 0.15f
 
 /** Starts the sound this much before the collision, to make up for audio output latency. */
 private const val MATCH_SOUND_LEAD_MS = 15L
@@ -281,47 +288,53 @@ private fun BoardContent(
         snap()
     }
 
-    val animatedUnitX by animateFloatAsState(
+    // The camera's animated values are only read in layer and draw blocks and in gesture handlers,
+    // never during composition, so its animation neither recomposes the board nor redraws the
+    // tiles: they are drawn once, where the camera is heading, and their layer takes that drawing
+    // to wherever the camera is on each frame, just like for the player's own zoom below.
+    val animatedUnitX = animateFloatAsState(
         targetValue = cameraTarget.unitX,
         animationSpec = zoomAnimSpec,
         label = "boardUnitX"
     )
-    val animatedStartX by animateFloatAsState(
+    val animatedStartX = animateFloatAsState(
         targetValue = cameraTarget.startX,
         animationSpec = zoomAnimSpec,
         label = "boardStartX"
     )
-    val animatedStartY by animateFloatAsState(
+    val animatedStartY = animateFloatAsState(
         targetValue = cameraTarget.startY,
         animationSpec = zoomAnimSpec,
         label = "boardStartY"
     )
-
-    val currentTileW = animatedUnitX * 2f
-    val currentTileH = currentTileW * BoardTransform.ASPECT_RATIO
-    val currentShiftX = currentTileW * BoardTransform.LAYER_SHIFT_FACTOR_X
-    val currentShiftY = currentTileH * BoardTransform.LAYER_SHIFT_FACTOR_Y
+    // Where the automatic camera is right now, before the player's own zoom is applied
+    val liveCamera = {
+        BoardTransform.of(
+            unitX = animatedUnitX.value,
+            startX = animatedStartX.value,
+            startY = animatedStartY.value
+        )
+    }
 
     // Pinch-to-zoom and panning by the player. The board leaves the composition whenever a new
     // board is dealt, which resets the zoom.
+    //
+    // The live zoom is only read in gesture handlers and layer blocks, never during composition,
+    // so a pinch neither recomposes the board nor redraws its tiles: the tiles stay drawn at the
+    // zoom where the last gesture ended (the "baked" zoom), and their layer scales and moves that
+    // drawing to the live zoom. Once the fingers lift, the baked zoom catches up and the tiles are
+    // drawn once more, at full quality for their new size.
     var userScale by remember { mutableFloatStateOf(MIN_USER_ZOOM) }
     var userOffset by remember { mutableStateOf(Offset.Zero) }
+    var bakedScale by remember { mutableFloatStateOf(MIN_USER_ZOOM) }
+    var bakedOffset by remember { mutableStateOf(Offset.Zero) }
     val canvasCenter = Offset(canvasW / 2f, canvasH / 2f)
 
-    // The automatic camera alone, before the player's own zoom is applied
-    val cameraTransform = BoardTransform(
-        unitX = animatedUnitX,
-        tileWidth = currentTileW,
-        tileHeight = currentTileH,
-        startX = animatedStartX,
-        startY = animatedStartY,
-        layerShiftX = currentShiftX,
-        layerShiftY = currentShiftY,
-        depthX = currentShiftX,
-        depthY = currentShiftY
-    )
-    val currentTransform = cameraTransform.zoomed(scale = userScale, offset = userOffset, pivot = canvasCenter)
-    val latestCameraTransform by rememberUpdatedState(cameraTransform)
+    // Everything on screen right now: the automatic camera with the player's zoom on top
+    val liveTransform = { liveCamera().zoomed(scale = userScale, offset = userOffset, pivot = canvasCenter) }
+    // What the tiles are drawn with: where the camera is heading, at the baked zoom. The tile
+    // layer takes this drawing to liveTransform.
+    val bakedTransform = cameraTarget.zoomed(scale = bakedScale, offset = bakedOffset, pivot = canvasCenter)
 
     // Lamp lighting and the tile set's look
     val lighting = settings.lampLightingEnabled
@@ -331,6 +344,12 @@ private fun BoardContent(
         worn = settings.wornTilesEnabled,
     )
     val boardLighting = remember(canvasW, canvasH) { BoardLighting(canvasW, canvasH) }
+    // The lamp hangs over the table, above the full board: wherever the automatic camera or the
+    // player's zoom take the board, its light, the tiles' reflection and their shadows go along,
+    // so nothing jumps when an animation ends or fingers lift. While the whole board is in view,
+    // it is right over the screen. The tiles are drawn at bakedTransform, so they see it there.
+    val screenLamp = Lamp.spot(Size(canvasW, canvasH))
+    val tileLamp = lampOver(screenLamp, base = baseTransform, board = bakedTransform)
 
     // Matching tiles smash animations
     var activeSmashes by remember { mutableStateOf<List<SmashAnimationItem>>(emptyList()) }
@@ -376,7 +395,6 @@ private fun BoardContent(
     // Read the latest values inside the gesture detector so it is not restarted on every
     // zoom animation frame (which would drop in-flight taps)
     val latestTiles by rememberUpdatedState(gameState.tiles)
-    val latestTransform by rememberUpdatedState(currentTransform)
     val latestOnTileClick by rememberUpdatedState(onTileClick)
 
     Box(
@@ -394,7 +412,7 @@ private fun BoardContent(
                     val maxY = canvasH * (newScale - 1f) / 2f
                     if (newScale > MIN_USER_ZOOM) {
                         // Stop the camera where it is right now, even mid-animation
-                        if (frozenCamera == null) frozenCamera = latestCameraTransform
+                        if (frozenCamera == null) frozenCamera = liveCamera()
                     } else {
                         frozenCamera = null
                     }
@@ -405,12 +423,25 @@ private fun BoardContent(
                     )
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(canvasW, canvasH) {
                 detectTapGestures { offset ->
-                    val tappedId = findTappedTileId(offset.x, offset.y, latestTiles, latestTransform)
+                    // What is on screen right now, including the player's zoom
+                    val tappedId = findTappedTileId(offset.x, offset.y, latestTiles, liveTransform())
                     if (tappedId != null) {
                         latestOnTileClick(tappedId)
                     }
+                }
+            }
+            .pointerInput(Unit) {
+                // Once the last finger lifts, the tiles are drawn again at the zoom the player
+                // ended up with. Only watches, so it never takes events from the other detectors.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                    bakedScale = userScale
+                    bakedOffset = userOffset
                 }
             }
     ) {
@@ -421,25 +452,25 @@ private fun BoardContent(
         // camera came closer to the mat: when edge tiles are cleared and the board zooms in, the
         // mat's edges slide out of view with them.
         val tableSurface = settings.tableSurface
-        val tableScale = currentTransform.unitX / baseTransform.unitX
-        // Where the base layout's origin ends up: tiles map from base to current as
-        // current = base * scale + offset
-        val tableOffset = Offset(
-            currentTransform.startX - (baseTransform.startX * tableScale),
-            currentTransform.startY - (baseTransform.startY * tableScale)
-        )
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    // The camera and the player's zoom are read here, so they only update this layer
+                    val current = liveTransform()
+                    val tableScale = current.scaleFrom(baseTransform)
+                    // Where the base layout's origin ends up: tiles map from base to current as
+                    // current = base * scale + offset
+                    val tableOffsetX = current.startX - (baseTransform.startX * tableScale)
+                    val tableOffsetY = current.startY - (baseTransform.startY * tableScale)
                     // Never zoom out past the full mat, and never pan past its edges, so no empty
                     // space shows around it (near the edges the mat moves a little less than the tiles)
                     val scale = tableScale.coerceAtLeast(1f)
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    translationX = tableOffset.x.coerceIn(canvasW * (1f - scale), 0f)
-                    translationY = tableOffset.y.coerceIn(canvasH * (1f - scale), 0f)
+                    translationX = tableOffsetX.coerceIn(canvasW * (1f - scale), 0f)
+                    translationY = tableOffsetY.coerceIn(canvasH * (1f - scale), 0f)
                 }
         ) {
             TableSurfaceRenderer.drawTableSurface(
@@ -451,64 +482,133 @@ private fun BoardContent(
             )
         }
 
-        val boardDescription = stringResource(R.string.board_description)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics { contentDescription = boardDescription }
-        ) {
-            val sortedTiles = gameState.tiles
-                .filter { !it.isRemoved }
-                .sortedWith(TileDrawOrder)
+        // Takes the tiles from where they were drawn (bakedTransform) to where the camera and the
+        // player's zoom have them right now, and does nothing once both have settled. Every tile
+        // position and size scales by the same factor, so screen points map as live = baked * k + t.
+        val tileLayer: GraphicsLayerScope.() -> Unit = {
+            val live = liveTransform()
+            val k = live.scaleFrom(bakedTransform)
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = k
+            scaleY = k
+            translationX = live.startX - (bakedTransform.startX * k)
+            translationY = live.startY - (bakedTransform.startY * k)
+        }
 
-            val tileW = currentTransform.tileWidth
-            val tileH = currentTransform.tileHeight
-            val selectedTile = sortedTiles.firstOrNull { it.id == gameState.selectedTileId }
-            val hinted = gameState.hintPair
-            val pulse = if (hinted != null) 0.55f + (0.45f * hintPulse()) else 1f
+        // The board is split over canvases that redraw independently: the resting tiles only when
+        // the game changes, and the cheap animated parts (hint glow, selected and matched tiles)
+        // on every frame of their animations. All of them sit in the tile layer, without clipping,
+        // so tiles drawn off-screen show up when the camera or the player zooms back out.
+        val tileW = bakedTransform.tileWidth
+        val tileH = bakedTransform.tileHeight
+        val sortedTiles = remember(gameState.tiles) {
+            gameState.tiles.filter { !it.isRemoved }.sortedWith(TileDrawOrder)
+        }
+        // The selected tile is picked up off the board, so it is drawn on top of everything
+        val selectedTile = sortedTiles.firstOrNull { it.id == gameState.selectedTileId }
+        val hinted = gameState.hintPair
+        val isHinted = { tile: BoardTile ->
+            (hinted != null) && ((tile.id == hinted.first) || (tile.id == hinted.second))
+        }
+        // Hints pulse in their own canvas; only a blocked flash outranks them
+        val hasHintGlow = { tile: BoardTile ->
+            isHinted(tile) && (tile.id != blockedFlashId) && (tile !== selectedTile)
+        }
 
-            for (tile in sortedTiles) {
-                // The selected tile is picked up off the board, so it is drawn last, on top
-                if (tile === selectedTile) continue
-                val x = currentTransform.tilePixelX(tile.x, tile.z)
-                val y = currentTransform.tilePixelY(tile.y, tile.z)
-                TileRenderer.drawTile(
+        // A resting tile with its steady highlight, drawn right after it so tiles in front still
+        // cover the highlight like the tile itself
+        val drawBoardTile: DrawScope.(BoardTile, Boolean) -> Unit = { tile, shadows ->
+            val x = bakedTransform.tilePixelX(tile.x, tile.z)
+            val y = bakedTransform.tilePixelY(tile.y, tile.z)
+            TileRenderer.drawTile(
+                scope = this,
+                boardTile = tile,
+                x = x,
+                y = y,
+                width = tileW,
+                height = tileH,
+                showCornerIndex = settings.showCornerIndex,
+                look = tileLook,
+                layerShading = lighting,
+                dimmed = settings.highlightFreeTiles && !tile.isFree,
+                lamp = tileLamp,
+                shadows = shadows
+            )
+            val highlight = when {
+                tile.id == blockedFlashId -> TileRenderer.Highlight.BLOCKED
+                isHinted(tile) -> null
+                tile.id in highlightedTileIds -> TileRenderer.Highlight.TUTORIAL
+                else -> null
+            }
+            if (highlight != null) {
+                TileRenderer.drawHighlight(
                     scope = this,
-                    boardTile = tile,
                     x = x,
                     y = y,
                     width = tileW,
                     height = tileH,
-                    showCornerIndex = settings.showCornerIndex,
-                    look = tileLook,
-                    layerShading = lighting,
-                    dimmed = settings.highlightFreeTiles && !tile.isFree
+                    highlight = highlight
                 )
-                // Drawn right after its tile, so tiles in front still cover it like the tile itself
-                val highlight = when {
-                    tile.id == blockedFlashId -> TileRenderer.Highlight.BLOCKED
-                    (hinted != null) && ((tile.id == hinted.first) || (tile.id == hinted.second)) ->
-                        TileRenderer.Highlight.HINT
-                    tile.id in highlightedTileIds -> TileRenderer.Highlight.TUTORIAL
-                    else -> null
-                }
-                if (highlight != null) {
-                    TileRenderer.drawHighlight(
-                        scope = this,
-                        x = x,
-                        y = y,
-                        width = tileW,
-                        height = tileH,
-                        highlight = highlight,
-                        intensity = if (highlight == TileRenderer.Highlight.HINT) pulse else 1f
-                    )
+            }
+        }
+
+        // 1. The resting tiles
+        val boardDescription = stringResource(R.string.board_description)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(tileLayer)
+                .semantics { contentDescription = boardDescription }
+        ) {
+            for (tile in sortedTiles) {
+                if (tile !== selectedTile) drawBoardTile(tile, true)
+            }
+        }
+
+        // 2. The hint's pulsing glow. On the board, tiles drawn after a hinted tile cover part of
+        // its glow, so those are drawn again here on top of it: a few tiles per frame instead of
+        // the whole board. Their shadows are already on the board below, so they are left out.
+        if (hinted != null) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(tileLayer)
+            ) {
+                val pulse = 0.55f + (0.45f * hintPulse())
+                val glows = ArrayList<Rect>(2)
+                for (tile in sortedTiles) {
+                    if (tile === selectedTile) continue
+                    val x = bakedTransform.tilePixelX(tile.x, tile.z)
+                    val y = bakedTransform.tilePixelY(tile.y, tile.z)
+                    val body = Rect(x, y, x + tileW + bakedTransform.depthX, y + tileH + bakedTransform.depthY)
+                    if (glows.any { it.overlaps(body) }) drawBoardTile(tile, false)
+                    if (hasHintGlow(tile)) {
+                        TileRenderer.drawHighlight(
+                            scope = this,
+                            x = x,
+                            y = y,
+                            width = tileW,
+                            height = tileH,
+                            highlight = TileRenderer.Highlight.HINT,
+                            intensity = pulse
+                        )
+                        glows += body.inflate(tileW * HINT_GLOW_REACH)
+                    }
                 }
             }
+        }
 
+        // 3. The selected tile and matched pairs being raised, smashed into each other and
+        // disappearing, on top of everything
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(tileLayer)
+        ) {
             if (selectedTile != null) {
                 val lift = TileRenderer.selectionLift(tileW)
-                val x = currentTransform.tilePixelX(selectedTile.x, selectedTile.z)
-                val y = currentTransform.tilePixelY(selectedTile.y, selectedTile.z)
+                val x = bakedTransform.tilePixelX(selectedTile.x, selectedTile.z)
+                val y = bakedTransform.tilePixelY(selectedTile.y, selectedTile.z)
                 TileRenderer.drawTile(
                     scope = this,
                     boardTile = selectedTile,
@@ -519,7 +619,8 @@ private fun BoardContent(
                     showCornerIndex = settings.showCornerIndex,
                     look = tileLook,
                     layerShading = lighting,
-                    lift = lift
+                    lift = lift,
+                    lamp = tileLamp
                 )
                 TileRenderer.drawHighlight(
                     scope = this,
@@ -532,26 +633,43 @@ private fun BoardContent(
                 )
             }
 
-            // Draw matching pairs being raised, smashed into each other, and disappearing
             for (smash in activeSmashes) {
                 drawSmashAnimation(
                     smash = smash,
-                    transform = currentTransform,
+                    transform = bakedTransform,
                     density = density,
                     showCornerIndex = settings.showCornerIndex,
-                    look = tileLook
+                    look = tileLook,
+                    lamp = tileLamp
                 )
             }
-
-            if (lighting) boardLighting.drawFalloff(this)
         }
 
-        TileAccessibilityNodes(
-            gameState = gameState,
-            transform = currentTransform,
-            density = density,
-            onTileClick = onTileClick
-        )
+        // The lamp's light has to cover the whole screen at any zoom, so instead of being scaled
+        // with the tile layer it is drawn again wherever the board is: a single rectangle, cheap
+        // to redraw on every frame of a pinch or camera animation
+        if (lighting) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                boardLighting.drawFalloff(
+                    scope = this,
+                    lamp = lampOver(screenLamp, base = baseTransform, board = liveTransform()),
+                )
+            }
+        }
+
+        // In the same layer as the tiles, so their bounds follow a pinch without recomposing
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(tileLayer)
+        ) {
+            TileAccessibilityNodes(
+                gameState = gameState,
+                transform = bakedTransform,
+                density = density,
+                onTileClick = onTileClick
+            )
+        }
     }
 }
 
@@ -648,7 +766,8 @@ private fun DrawScope.drawSmashAnimation(
     transform: BoardTransform,
     density: Density,
     showCornerIndex: Boolean,
-    look: TileLook
+    look: TileLook,
+    lamp: LampSpot
 ) {
     val p = smash.animatable.value
     val t1 = smash.tile1
@@ -776,7 +895,8 @@ private fun DrawScope.drawSmashAnimation(
                 alpha = frame.alpha,
                 transform = transform,
                 showCornerIndex = showCornerIndex,
-                look = look
+                look = look,
+                lamp = lamp
             )
         }
     }
@@ -790,7 +910,8 @@ private fun DrawScope.drawSingleAnimatingTile(
     alpha: Float,
     transform: BoardTransform,
     showCornerIndex: Boolean,
-    look: TileLook
+    look: TileLook,
+    lamp: LampSpot
 ) {
     val pivot = Offset(posX + transform.tileWidth / 2f, posY + transform.tileHeight / 2f)
     // Matched tiles keep the selection ring while they fly together
@@ -803,7 +924,8 @@ private fun DrawScope.drawSingleAnimatingTile(
             width = transform.tileWidth,
             height = transform.tileHeight,
             showCornerIndex = showCornerIndex,
-            look = look
+            look = look,
+            lamp = lamp
         )
         TileRenderer.drawHighlight(
             scope = this,
@@ -869,12 +991,52 @@ data class BoardTransform(
         )
     }
 
+    /**
+     * How much bigger everything is here than in [from]: tile sizes, positions and the distances
+     * between them all scale by this one factor.
+     */
+    fun scaleFrom(from: BoardTransform): Float = unitX / from.unitX
+
+    /** Where a point at [point] on a board laid out by [from] ends up on this one. */
+    fun map(point: Offset, from: BoardTransform): Offset {
+        val k = scaleFrom(from)
+        return Offset(startX + ((point.x - from.startX) * k), startY + ((point.y - from.startY) * k))
+    }
+
     companion object {
         const val ASPECT_RATIO = 1.333f // Mahjong tile ratio (width : height = 3 : 4)
+
+        /** The transform for tiles [unitX] wide per grid unit, laid out from [startX], [startY]. */
+        fun of(unitX: Float, startX: Float, startY: Float): BoardTransform {
+            val tileW = unitX * 2f
+            val tileH = tileW * ASPECT_RATIO
+            val shiftX = tileW * LAYER_SHIFT_FACTOR_X
+            val shiftY = tileH * LAYER_SHIFT_FACTOR_Y
+            return BoardTransform(
+                unitX = unitX,
+                tileWidth = tileW,
+                tileHeight = tileH,
+                startX = startX,
+                startY = startY,
+                layerShiftX = shiftX,
+                layerShiftY = shiftY,
+                depthX = shiftX,
+                depthY = shiftY
+            )
+        }
         const val LAYER_SHIFT_FACTOR_X = 0.08f
         const val LAYER_SHIFT_FACTOR_Y = 0.08f
     }
 }
+
+/**
+ * The lamp, which hangs at [screenLamp] above the full board laid out by [base], as seen on a
+ * board laid out by [board]: moved and scaled along with the board.
+ */
+private fun lampOver(screenLamp: LampSpot, base: BoardTransform, board: BoardTransform) = LampSpot(
+    center = board.map(screenLamp.center, from = base),
+    reach = screenLamp.reach * board.scaleFrom(base),
+)
 
 private fun computeBoardTransform(
     tiles: List<BoardTile>,

@@ -11,8 +11,9 @@ import kotlin.math.max
 
 /**
  * Where the lamp hangs, as a fraction of the board's width and height: just up and to the left
- * of the center, which matches the direction the tile shadows fall in. Its light is fixed to the
- * screen, not to the board, so it stays put while the board zooms and pans underneath it.
+ * of the center, which matches the direction the tile shadows fall in. On the board it hangs over
+ * the table, above the full, unzoomed board: when the camera or the player zooms in, it moves
+ * along with the board, so its light, the tiles' reflection and their shadows keep their place.
  */
 object Lamp {
     const val X = 0.46f
@@ -25,7 +26,16 @@ object Lamp {
         val c = center(size)
         return hypot(max(c.x, size.width - c.x), max(c.y, size.height - c.y))
     }
+
+    /** The lamp over a canvas of [size], as the tiles see it. */
+    fun spot(size: Size): LampSpot = LampSpot(center(size), reach(size))
 }
+
+/**
+ * The lamp as seen on a canvas, in its pixels: the light and the tiles' reflection spread out
+ * from [center], and fade and lengthen the shadows toward [reach].
+ */
+data class LampSpot(val center: Offset, val reach: Float)
 
 /**
  * The lamp's light, multiplied over the finished board in a single pass.
@@ -35,25 +45,33 @@ object Lamp {
  * under the lamp and fading gently toward the edges. Multiplying never brightens, so the tiles'
  * edges and shadows keep their contrast in the middle of the board.
  *
- * Create one per canvas size: the brush then reuses its shader on every frame.
+ * Create one per canvas size: the brush then reuses its shader on every frame where the lamp
+ * stays put, and is only made again while it moves.
  */
 internal class BoardLighting(width: Float, height: Float) {
 
-    private val falloff = run {
-        val size = Size(width, height)
-        Brush.radialGradient(
-            // Brightness at each distance, roughly as light spreads from a lamp hanging above
-            0f to LampLight,
-            0.3f to LampLight.dimmed(0.98f),
-            0.55f to LampLight.dimmed(0.7f),
-            0.8f to LampLight.dimmed(0.6f),
-            1f to LampLight.dimmed(0.4f),
-            center = Lamp.center(size),
-            radius = Lamp.reach(size),
-        )
+    private var lamp = Lamp.spot(Size(width, height))
+    private var falloff = falloffBrush(lamp)
+
+    /** Draws the light of [lamp], by default the lamp over the canvas. */
+    fun drawFalloff(scope: DrawScope, lamp: LampSpot = Lamp.spot(scope.size)) {
+        if (lamp != this.lamp) {
+            this.lamp = lamp
+            falloff = falloffBrush(lamp)
+        }
+        scope.drawRect(brush = falloff, blendMode = BlendMode.Multiply)
     }
 
-    fun drawFalloff(scope: DrawScope) = scope.drawRect(brush = falloff, blendMode = BlendMode.Multiply)
+    private fun falloffBrush(lamp: LampSpot): Brush = Brush.radialGradient(
+        // Brightness at each distance, roughly as light spreads from a lamp hanging above
+        0f to LampLight,
+        0.3f to LampLight.dimmed(0.98f),
+        0.55f to LampLight.dimmed(0.7f),
+        0.8f to LampLight.dimmed(0.6f),
+        1f to LampLight.dimmed(0.4f),
+        center = lamp.center,
+        radius = lamp.reach,
+    )
 
     private companion object {
         /** A warm white, around 4000 K: warmer than daylight, far from the orange of a candle. */

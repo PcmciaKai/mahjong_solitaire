@@ -57,6 +57,12 @@ object TileRenderer {
     private const val MIN_SIDE_STEPS = 3
     private const val MAX_SIDE_STEPS = 24
 
+    /** How far the paint of fully engraved symbols sits from the groove's outline, per tile width. */
+    private const val ENGRAVING_DEPTH = 0.005f
+
+    /** Below this, in pixels, the groove's shadow edge would no longer show. */
+    private const val MIN_ENGRAVING_PX = 0.45f
+
 
     /** Lower layers are further from the lamp and get a bit less light. */
     private fun layerShade(layerZ: Int): Float = (0.08f - (layerZ * 0.025f)).coerceAtLeast(0f)
@@ -108,7 +114,9 @@ object TileRenderer {
      * [layerShading] darkens lower layers slightly, as if they were further from the lamp.
      * [lift] raises the tile off the board by that many pixels, toward the viewer; its shadow
      * stays behind on the board, longer and softer. [dimmed] veils the face, for tiles that
-     * can't be played while free tiles are highlighted.
+     * can't be played while free tiles are highlighted. [lamp] is where the light comes from; by
+     * default the lamp over the canvas. Without [shadows] only the tile itself is drawn, for tiles
+     * drawn a second time over their own shadows.
      *
      * Selection and hints are drawn separately with [drawHighlight], on top of the board.
      */
@@ -124,6 +132,8 @@ object TileRenderer {
         layerShading: Boolean = false,
         lift: Float = 0f,
         dimmed: Boolean = false,
+        lamp: LampSpot = Lamp.spot(scope.size),
+        shadows: Boolean = true,
     ) {
         if (boardTile.isRemoved) return
 
@@ -142,36 +152,37 @@ object TileRenderer {
         // was drawn before: the table, or the tiles of the layer below.
         //
         // Further from the lamp, light comes in at a flatter angle and shadows grow longer
-        val lamp = Lamp.center(scope.size)
-        val lampDistance = hypot(x + (width / 2f) - lamp.x, y + (height / 2f) - lamp.y)
-        val shadowLength = 1f + (0.45f * (lampDistance / Lamp.reach(scope.size)).coerceIn(0f, 1f))
+        if (shadows) {
+            val lampDistance = hypot(x + (width / 2f) - lamp.center.x, y + (height / 2f) - lamp.center.y)
+            val shadowLength = 1f + (0.45f * (lampDistance / lamp.reach).coerceIn(0f, 1f))
 
-        if (layerZ == 0) {
-            // Ambient: the whole stack darkens the table around its foot
+            if (layerZ == 0) {
+                // Ambient: the whole stack darkens the table around its foot
+                drawSoftShadow(
+                    scope,
+                    left = x + (depthX * 1.2f * shadowLength), top = y + (depthY * 1.2f * shadowLength),
+                    size = tileSize, cornerRadius = cornerR * 1.5f,
+                    blur = depthX * 2.4f, alpha = 0.24f,
+                )
+            }
+            // Cast shadow on the surface below
             drawSoftShadow(
                 scope,
-                left = x + (depthX * 1.2f * shadowLength), top = y + (depthY * 1.2f * shadowLength),
-                size = tileSize, cornerRadius = cornerR * 1.5f,
-                blur = depthX * 2.4f, alpha = 0.24f,
-            )
-        }
-        // Cast shadow on the surface below
-        drawSoftShadow(
-            scope,
-            left = x + (depthX * 1.45f * shadowLength) + liftShift,
-            top = y + (depthY * 1.45f * shadowLength) + liftShift,
-            size = tileSize, cornerRadius = cornerR,
-            blur = (depthX * 1.1f) + liftBlur, alpha = if (lift > 0f) 0.5f else 0.42f,
-        )
-        // Contact shadow: the dark crease where the tile rests on the surface below; a raised
-        // tile no longer touches it
-        if (lift <= 0f) {
-            drawSoftShadow(
-                scope,
-                left = x + depthX, top = y + depthY,
+                left = x + (depthX * 1.45f * shadowLength) + liftShift,
+                top = y + (depthY * 1.45f * shadowLength) + liftShift,
                 size = tileSize, cornerRadius = cornerR,
-                blur = depthX * 0.3f, alpha = 0.4f,
+                blur = (depthX * 1.1f) + liftBlur, alpha = if (lift > 0f) 0.5f else 0.42f,
             )
+            // Contact shadow: the dark crease where the tile rests on the surface below; a raised
+            // tile no longer touches it
+            if (lift <= 0f) {
+                drawSoftShadow(
+                    scope,
+                    left = x + depthX, top = y + depthY,
+                    size = tileSize, cornerRadius = cornerR,
+                    blur = depthX * 0.3f, alpha = 0.4f,
+                )
+            }
         }
 
         // Everything from here on is the tile itself, raised by [lift]
@@ -227,9 +238,11 @@ object TileRenderer {
         // 5. Classic Top-Left Corner Index
         val tile = boardTile.tile
         // Engraved symbols: the groove's upper-left wall is in shadow, which shows as a thin dark
-        // edge where the paint is drawn slightly down and to the right of the groove's outline
+        // edge where the paint is drawn slightly down and to the right of the groove's outline.
+        // A fixed share of the tile, so the groove looks equally deep at every zoom level; only
+        // on small tiles is it kept at a minimum, so it doesn't vanish.
         val engraveOffset = if (look.engraving > 0f) {
-            (width * 0.011f * look.engraving).coerceIn(0.45f, 2.5f)
+            (width * ENGRAVING_DEPTH * look.engraving).coerceAtLeast(MIN_ENGRAVING_PX)
         } else {
             0f
         }
@@ -284,7 +297,7 @@ object TileRenderer {
         }
 
         // 8. The lamp mirrored in the polished faces, one reflection shared by all tiles
-        look.reflectionBrush(scope.size)?.let { reflection ->
+        look.reflectionBrush(lamp)?.let { reflection ->
             val bevel = width * 0.015f
             scope.drawRoundRect(
                 brush = reflection,

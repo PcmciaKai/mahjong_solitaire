@@ -10,12 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -40,8 +41,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,7 +62,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,6 +85,18 @@ private val ButtonTextStyle: TextStyle
     @Composable get() = MaterialTheme.typography.titleMedium
 private val MaxActionsWidth = 440.dp
 
+/** The title on the red poster, in the warm white of the light theme's surfaces. */
+private val OnPoster = Color(0xFFF4EFEA)
+
+/** How deep the poster's curved edge bows out, as a share of the poster's height or width. */
+private const val POSTER_CURVE = 0.09f
+
+/**
+ * The main menu as a poster: a field of the dragon's red across the top (or down the side, in
+ * landscape) with a curved edge, the title on it and the dragon zoomed in behind the title as a
+ * darker red, cropped like on the app icon; then the game in progress and the ways to start one
+ * on the calm background below.
+ */
 @Composable
 fun MainMenuScreen(
     continueInfo: ContinueInfo? = null,
@@ -91,14 +111,13 @@ fun MainMenuScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        DragonBackdrop()
-
         val isLandscape = maxWidth > maxHeight
+        // A phone on its side, or a small one, has little height to spare
+        val compact = isLandscape || (maxHeight < 720.dp)
         val actions = @Composable {
             MenuActions(
                 continueInfo = continueInfo,
-                // A phone on its side has little height to spare
-                compact = isLandscape,
+                compact = compact,
                 onContinue = onContinue,
                 onPlayLevels = onPlayLevels,
                 onChooseConstellation = onChooseConstellation,
@@ -108,111 +127,180 @@ fun MainMenuScreen(
         }
 
         if (isLandscape) {
-            // Title on the left, actions on the right, so nothing has to scroll on a phone
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 28.dp),
-            ) {
-                MenuTitle(modifier = Modifier.weight(1f))
-                Spacer(modifier = Modifier.width(40.dp))
-                BoxWithConstraints(
+            // The poster down the start side, the actions beside it
+            Row(modifier = Modifier.fillMaxSize()) {
+                Poster(
+                    edge = PosterEdge.End,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                ) {
-                    // At least as tall as the pane, so short content is centred and long content scrolls
-                    val paneHeight = maxHeight
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = paneHeight)
-                            .padding(vertical = 12.dp),
-                    ) {
-                        actions()
-                    }
-                }
+                )
+                ActionsPane(
+                    insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    content = actions,
+                )
             }
         } else {
-            val minHeight = maxHeight
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = minHeight)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            // The poster across the top; on small phones it gives up some height to the actions
+            val posterHeight = (maxHeight * if (compact) 0.42f else 0.46f).coerceIn(220.dp, 480.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                Poster(
+                    edge = PosterEdge.Bottom,
                     modifier = Modifier
-                        .widthIn(max = MaxActionsWidth)
+                        .fillMaxWidth()
+                        .height(posterHeight),
+                )
+                ActionsPane(
+                    insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth(),
-                ) {
-                    MenuTitle()
-                    Spacer(modifier = Modifier.height(40.dp))
-                    actions()
-                }
+                    content = actions,
+                )
             }
         }
     }
 }
 
-/**
- * The red of the dragon, shared with the Play Levels button so the two belong together: cinnabar
- * in the light theme, deep and muted in the dark theme (the dark theme's own primary is a light
- * salmon, which would be far too loud behind the menu).
- */
-private data class DragonRed(val container: Color, val content: Color)
-
+/** The actions centred in the space left by the poster, scrolling only if they don't fit. */
 @Composable
-private fun dragonRed(): DragonRed {
-    val colors = MaterialTheme.colorScheme
-    return if (colors.background.luminance() < 0.5f) {
-        DragonRed(colors.primaryContainer, colors.onPrimaryContainer)
-    } else {
-        DragonRed(colors.primary, colors.onPrimary)
+private fun ActionsPane(
+    insets: WindowInsets,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.windowInsetsPadding(insets),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 20.dp)
+                .widthIn(max = MaxActionsWidth)
+                .fillMaxWidth(),
+        ) {
+            content()
+        }
     }
 }
 
-/** The red dragon, large and cropped behind the menu. */
+/** Which side of the poster is curved: the one facing the actions. */
+private enum class PosterEdge { Bottom, End }
+
+/**
+ * The red field with the title, clear of the system bars and of its own curve. It runs under the
+ * status bar (and, in landscape, the navigation bar on its side), edge to edge.
+ */
 @Composable
-private fun DragonBackdrop() {
+private fun Poster(edge: PosterEdge, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    // The dragon's cinnabar, or at night the deep red the dragon had behind the old menu
+    val red = if (isDark) colors.primaryContainer else colors.primary
+    val ink = if (isDark) Color(0xFF66221F) else Color(0xFFA33333)
+    val titleInsets = when (edge) {
+        PosterEdge.Bottom -> WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        PosterEdge.End -> WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(PosterShape(edge))
+            .background(red),
+    ) {
+        DragonInk(ink = ink)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(titleInsets)
+                // Keep the title off the curve, where the poster is narrower
+                .padding(
+                    start = 28.dp,
+                    end = if (edge == PosterEdge.End) 56.dp else 28.dp,
+                    bottom = if (edge == PosterEdge.Bottom) 32.dp else 0.dp,
+                ),
+        ) {
+            MenuTitle(color = OnPoster, modifier = Modifier.widthIn(max = MaxActionsWidth))
+        }
+    }
+}
+
+/**
+ * The dragon zoomed in far enough that the poster crops it on all sides, as on the app icon:
+ * mostly its tall stroke and the hook on the right show, behind the title.
+ */
+@Composable
+private fun DragonInk(ink: Color) {
     Image(
         imageVector = MahjongTiles.`03RedDragon`,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.Center,
-        colorFilter = ColorFilter.tint(dragonRed().container),
+        colorFilter = ColorFilter.tint(ink),
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer(
-                scaleX = 1.5f,
-                scaleY = 1.5f,
-                translationX = 300f,
-                translationY = 200f,
-            ),
+            .graphicsLayer {
+                scaleX = 1.9f
+                scaleY = 1.9f
+                // Relative to the poster, so it sits the same on every size
+                translationX = size.width * 0.12f
+                translationY = size.height * 0.16f
+            },
     )
 }
 
+/** A rectangle whose [edge] bows outwards in a wide, gentle curve. */
+private class PosterShape(private val edge: PosterEdge) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width
+        val h = size.height
+        val path = Path()
+        when (edge) {
+            PosterEdge.Bottom -> {
+                val curve = h * POSTER_CURVE
+                path.moveTo(0f, 0f)
+                path.lineTo(w, 0f)
+                path.lineTo(w, h - curve)
+                path.quadraticTo(w / 2f, h + curve, 0f, h - curve)
+            }
+            PosterEdge.End -> {
+                val curve = w * POSTER_CURVE
+                if (layoutDirection == LayoutDirection.Ltr) {
+                    path.moveTo(0f, 0f)
+                    path.lineTo(w - curve, 0f)
+                    path.quadraticTo(w + curve, h / 2f, w - curve, h)
+                    path.lineTo(0f, h)
+                } else {
+                    path.moveTo(w, 0f)
+                    path.lineTo(curve, 0f)
+                    path.quadraticTo(-curve, h / 2f, curve, h)
+                    path.lineTo(w, h)
+                }
+            }
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
 @Composable
-private fun MenuTitle(modifier: Modifier = Modifier) {
+private fun MenuTitle(color: Color, modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         FitWidthText(
             text = stringResource(R.string.menu_title_mahjong),
             fontFamily = TomorrowBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = color,
             letterSpacing = 2.sp,
         )
         FitWidthText(
             text = stringResource(R.string.menu_title_solitaire),
             fontFamily = TomorrowBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = color,
             letterSpacing = 2.sp,
             maxWidthFraction = 0.70f,
             modifier = Modifier.offset(y = (-16).dp),
@@ -234,6 +322,7 @@ private fun MenuActions(
     onStats: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val spacing = if (compact) CompactActionSpacing else ActionSpacing
     val height = if (compact) CompactButtonHeight else ButtonDefaults.MediumContainerHeight
     Column(
@@ -245,14 +334,15 @@ private fun MenuActions(
             Spacer(modifier = Modifier.height(4.dp))
         }
 
+        // In charcoal (beige at night): the poster above is the red, so the main button stands
+        // apart from it instead of repeating it
         Button(
             onClick = onPlayLevels,
             shapes = ButtonDefaults.shapesFor(height),
-            // A soft shadow keeps its edge visible where it crosses the red dragon
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
-            colors = dragonRed().let { red ->
-                ButtonDefaults.buttonColors(containerColor = red.container, contentColor = red.content)
-            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.inverseSurface,
+                contentColor = colors.inverseOnSurface,
+            ),
             contentPadding = ButtonDefaults.contentPaddingFor(height),
             modifier = Modifier
                 .fillMaxWidth()
@@ -290,7 +380,7 @@ private fun MenuActions(
     }
 }
 
-/** Outlined, but filled with the surface colour so it stays readable over the dragon. */
+/** Outlined, filled with the surface colour. */
 @Composable
 private fun MenuOutlinedButton(
     text: String,
@@ -327,11 +417,11 @@ private fun MenuOutlinedButton(
     }
 }
 
-/** The game that can be continued, with how far along it is. */
+/** The game that can be continued, with how far along it is, on a light card. */
 @Composable
 private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val red = dragonRed()
+    val isDark = colors.background.luminance() < 0.5f
     val title = info.levelIndex?.let {
         stringResource(R.string.level_title, it, info.constellationName)
     } ?: info.constellationName
@@ -339,9 +429,9 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.extraLarge,
-        color = colors.inverseSurface,
-        contentColor = colors.inverseOnSurface,
-        shadowElevation = 4.dp,
+        color = if (isDark) colors.surfaceContainerHigh else colors.surfaceBright,
+        contentColor = colors.onSurface,
+        shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -357,19 +447,20 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                 Text(
                     text = stringResource(R.string.menu_continue),
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.inverseOnSurface.copy(alpha = 0.75f),
+                    color = colors.onSurfaceVariant,
                 )
+                // Constellation names can be long: a second line rather than cutting them off
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                 LinearWavyProgressIndicator(
                     progress = { info.progress },
-                    color = red.container,
-                    trackColor = colors.inverseOnSurface.copy(alpha = 0.24f),
+                    color = colors.primary,
+                    trackColor = colors.onSurface.copy(alpha = 0.16f),
                     // A still wave: the menu should feel calm
                     waveSpeed = 0.dp,
                     modifier = Modifier.fillMaxWidth(),
@@ -382,7 +473,7 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                         info.remainingTiles,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inverseOnSurface.copy(alpha = 0.75f),
+                    color = colors.onSurfaceVariant,
                 )
             }
             Spacer(modifier = Modifier.width(20.dp))
@@ -390,12 +481,12 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(56.dp)
-                    .background(red.container, CircleShape),
+                    .background(colors.primary, CircleShape),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = red.content,
+                    tint = colors.onPrimary,
                     modifier = Modifier.size(32.dp),
                 )
             }
@@ -407,7 +498,7 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
  * A text component that automatically scales its font size to exactly fill the available width.
  */
 @Composable
-private fun FitWidthText(
+internal fun FitWidthText(
     text: String,
     fontFamily: FontFamily,
     color: Color,
@@ -447,7 +538,7 @@ private fun FitWidthText(
             ),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -459,7 +550,7 @@ private val PreviewContinueInfo = ContinueInfo(
     totalTiles = 80,
 )
 
-@Preview(widthDp = 360, heightDp = 800)
+@Preview(widthDp = 412, heightDp = 915)
 @Composable
 fun MainMenuPreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
@@ -468,12 +559,12 @@ fun MainMenuPreview() {
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
-            onSettings = {}
+            onSettings = {},
         )
     }
 }
 
-@Preview(widthDp = 360, heightDp = 800)
+@Preview(widthDp = 412, heightDp = 915)
 @Composable
 fun MainMenuWithContinuePreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
@@ -482,12 +573,12 @@ fun MainMenuWithContinuePreview() {
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
-            onSettings = {}
+            onSettings = {},
         )
     }
 }
 
-@Preview(widthDp = 360, heightDp = 800)
+@Preview(widthDp = 412, heightDp = 915)
 @Composable
 fun MainMenuDarkPreview() {
     MahjongTheme(darkMode = DarkMode.DARK) {
@@ -496,12 +587,26 @@ fun MainMenuDarkPreview() {
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
-            onSettings = {}
+            onSettings = {},
         )
     }
 }
 
-@Preview(widthDp = 800, heightDp = 360)
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+fun MainMenuSmallPhonePreview() {
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        MainMenuScreen(
+            continueInfo = PreviewContinueInfo,
+            onPlayLevels = {},
+            onChooseConstellation = {},
+            onStats = {},
+            onSettings = {},
+        )
+    }
+}
+
+@Preview(widthDp = 915, heightDp = 412)
 @Composable
 fun MainMenuLandscapePreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
@@ -510,21 +615,7 @@ fun MainMenuLandscapePreview() {
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
-            onSettings = {}
-        )
-    }
-}
-
-@Preview(widthDp = 600, heightDp = 1024)
-@Composable
-fun MainMenuWidePortraitPreview() {
-    MahjongTheme(darkMode = DarkMode.LIGHT) {
-        MainMenuScreen(
-            continueInfo = PreviewContinueInfo,
-            onPlayLevels = {},
-            onChooseConstellation = {},
-            onStats = {},
-            onSettings = {}
+            onSettings = {},
         )
     }
 }

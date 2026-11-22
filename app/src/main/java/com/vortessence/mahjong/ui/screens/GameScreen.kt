@@ -1,6 +1,5 @@
 package com.vortessence.mahjong.ui.screens
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,7 +28,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,12 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
@@ -96,8 +92,7 @@ fun GameScreen(
 
     var showRestartConfirmation by rememberSaveable { mutableStateOf(false) }
 
-    // The table runs under the system bars and every table is dark, so their icons must be light
-    LightSystemBarIcons()
+    // The system bar icons over the table are set in MahjongApp, for all screens in one place
 
     if (gameState == null) {
         Box(
@@ -306,31 +301,3 @@ private fun boardContentPadding(
     return PaddingValues(start = start, top = top, end = end, bottom = bottom)
 }
 
-/**
- * Makes the system bar icons light while the game is on screen, and turns off the navigation
- * bar scrim so the table shows through it. Everything is restored when the game leaves the
- * screen.
- */
-@Composable
-private fun LightSystemBarIcons() {
-    val activity = LocalActivity.current ?: return
-    val view = LocalView.current
-    if (view.isInEditMode) return
-    DisposableEffect(activity) {
-        val window = activity.window
-        val controller = WindowCompat.getInsetsController(window, view)
-        val wasLightStatus = controller.isAppearanceLightStatusBars
-        val wasLightNavigation = controller.isAppearanceLightNavigationBars
-        val wasContrastEnforced = window.isNavigationBarContrastEnforced
-
-        controller.isAppearanceLightStatusBars = false
-        controller.isAppearanceLightNavigationBars = false
-        window.isNavigationBarContrastEnforced = false
-
-        onDispose {
-            controller.isAppearanceLightStatusBars = wasLightStatus
-            controller.isAppearanceLightNavigationBars = wasLightNavigation
-            window.isNavigationBarContrastEnforced = wasContrastEnforced
-        }
-    }
-}

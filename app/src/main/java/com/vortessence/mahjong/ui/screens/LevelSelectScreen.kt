@@ -49,13 +49,11 @@ import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.ui.components.GroupHeader
 import com.vortessence.mahjong.ui.components.MahjongTopBar
+import com.vortessence.mahjong.ui.components.MaxListWidth
 import com.vortessence.mahjong.ui.components.formatTime
 import com.vortessence.mahjong.ui.components.groupItemColors
 import com.vortessence.mahjong.ui.components.groupItemShapes
 import com.vortessence.mahjong.ui.theme.GoldAccent
-
-/** Lists are capped at this width on tablets, centred, like the system settings. */
-internal val MaxListWidth = 720.dp
 
 /** Where a level stands, which decides its badge. */
 private enum class LevelStatus { COMPLETED, NEXT, OPEN, LOCKED }

@@ -56,6 +56,7 @@ import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.ui.components.MahjongTopBar
+import com.vortessence.mahjong.ui.components.MaxListWidth
 import com.vortessence.mahjong.ui.components.groupItemColors
 import com.vortessence.mahjong.ui.components.groupItemShapes
 

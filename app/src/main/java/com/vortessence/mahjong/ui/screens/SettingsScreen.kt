@@ -80,6 +80,7 @@ import com.vortessence.mahjong.data.model.TableSurface
 import com.vortessence.mahjong.data.model.TileSet
 import com.vortessence.mahjong.ui.components.GroupHeader
 import com.vortessence.mahjong.ui.components.MahjongTopBar
+import com.vortessence.mahjong.ui.components.MaxListWidth
 import com.vortessence.mahjong.ui.components.SupportDialog
 import com.vortessence.mahjong.ui.components.groupItemColors
 import com.vortessence.mahjong.ui.components.groupItemContainerColor
@@ -127,7 +128,7 @@ fun SettingsScreen(
         Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = MaxListWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     // Inside the scrolling content, so the list runs on under the navigation bar

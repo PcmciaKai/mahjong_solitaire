@@ -1,6 +1,10 @@
 package com.vortessence.mahjong.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -36,7 +40,14 @@ import com.vortessence.mahjong.ui.theme.TomorrowMedium
  * and rows in groups with small gaps between them, rounded at the ends of each group.
  */
 
-/** Large page title with a back arrow, collapsing into the bar as [scrollBehavior] scrolls. */
+/** Lists are capped at this width on tablets, centred, like the system settings. */
+val MaxListWidth = 720.dp
+
+/**
+ * Large page title with a back arrow, collapsing into the bar as [scrollBehavior] scrolls. On a
+ * wide screen it is as wide as the list below and centred with it, so the title lines up with the
+ * content instead of sitting at the far edge.
+ */
 @Composable
 fun MahjongTopBar(
     title: String,
@@ -44,7 +55,25 @@ fun MahjongTopBar(
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
     val background = MaterialTheme.colorScheme.background
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background),
+    ) {
+        TopBar(title = title, onBack = onBack, scrollBehavior = scrollBehavior)
+    }
+}
+
+@Composable
+private fun TopBar(
+    title: String,
+    onBack: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior,
+) {
+    val background = MaterialTheme.colorScheme.background
     LargeFlexibleTopAppBar(
+        modifier = Modifier.widthIn(max = MaxListWidth),
         title = { Text(text = title, fontFamily = TomorrowMedium) },
         navigationIcon = {
             IconButton(onClick = onBack) {

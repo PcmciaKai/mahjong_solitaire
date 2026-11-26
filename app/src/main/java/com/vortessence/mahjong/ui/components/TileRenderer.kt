@@ -332,6 +332,8 @@ object TileRenderer {
         HINT(Color(0xFF4FE3C1)),
         BLOCKED(Color(0xFFFF4D4D)),
         TUTORIAL(TutorialHighlight),
+        // The pair whose removal led into a dead end, after going back to before it
+        DEAD_END(Color(0xFFFF8F3D)),
     }
 
     private val DimVeil = Color.Black.copy(alpha = 0.34f)

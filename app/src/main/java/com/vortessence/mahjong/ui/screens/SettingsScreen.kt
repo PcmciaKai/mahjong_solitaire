@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.History
@@ -192,6 +193,16 @@ fun SettingsScreen(
                                 summary = stringResource(R.string.settings_highlight_free_summary),
                                 checked = settings.highlightFreeTiles,
                                 onCheckedChange = { onSettingsChanged(settings.copy(highlightFreeTiles = it)) },
+                            )
+                        },
+                        { shapes ->
+                            SwitchItem(
+                                shapes = shapes,
+                                icon = Icons.Rounded.DoNotDisturbOn,
+                                title = stringResource(R.string.settings_warn_dead_ends),
+                                summary = stringResource(R.string.settings_warn_dead_ends_summary),
+                                checked = settings.warnDeadEnds,
+                                onCheckedChange = { onSettingsChanged(settings.copy(warnDeadEnds = it)) },
                             )
                         },
                         { shapes ->

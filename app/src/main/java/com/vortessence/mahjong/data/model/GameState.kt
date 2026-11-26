@@ -21,6 +21,11 @@ data class GameState(
     val movesCount: Int = 0,
     val isPlaying: Boolean = true,
     val isWon: Boolean = false,
+    /**
+     * The game provably can't be finished anymore: no free pair is left, or the remaining tiles
+     * can no longer all be cleared whichever pairs are taken (a dead end). Pairs may still be
+     * left in the latter case, see [showsStalemate].
+     */
     val isStalemate: Boolean = false,
     // Number of pairs that could be removed right now at the same time
     val availablePairsCount: Int = 0,
@@ -36,4 +41,12 @@ data class GameState(
 
     /** Whether hints, undos or reshuffles were used in this game. */
     val isAssisted: Boolean get() = (hintsUsed + undosUsed + reshufflesUsed) > 0
+
+    /**
+     * Whether play stops for the stalemate panel. Without a free pair it always does; a dead end
+     * that still has pairs only stops it when the player wants to be warned early
+     * ([GameSettings.warnDeadEnds]).
+     */
+    fun showsStalemate(warnDeadEnds: Boolean): Boolean =
+        isStalemate && !isWon && (warnDeadEnds || availablePairsCount == 0)
 }

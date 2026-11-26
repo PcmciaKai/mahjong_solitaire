@@ -29,6 +29,12 @@ data class GameSettings(
     /** The clock while playing. Off by default, as a ticking clock can feel stressful; times are recorded either way. */
     val showTimer: Boolean = false,
     val highlightFreeTiles: Boolean = false,
+    /**
+     * Stop the game as soon as the remaining tiles can no longer all be cleared, even while pairs
+     * are left. When off, play goes on until no pair is left, and Undo offers to go back to the
+     * last winnable position instead.
+     */
+    val warnDeadEnds: Boolean = true,
     val animationsEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val showCornerIndex: Boolean = false,

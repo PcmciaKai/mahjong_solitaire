@@ -86,12 +86,35 @@
     </plurals>
 
     <!-- Stalemate dialog -->
-    <string name="stalemate_title">No Available Moves</string>
-    <string name="stalemate_title_dead_end">Dead End</string>
-    <string name="stalemate_message_dead_end">There are still pairs left, but the remaining tiles can no longer all be cleared, whichever pair you take. You can go back to the last position that can still be won, reshuffle the remaining tiles, or restart.</string>
-    <string name="stalemate_message_no_pairs">There are no matching pairs left among the free tiles. You can go back to the last position that can still be won, reshuffle the remaining tiles, or restart.</string>
+    <string name="stalemate_title">No Matching Pairs Left</string>
+    <string name="stalemate_title_dead_end">This Game Can\'t Be Won Anymore</string>
+    <string name="stalemate_message_dead_end">You can still match pairs, but whichever ones you take, some tiles will be left over in the end. The game tells you early, so you don\'t have to play on to find out.</string>
+    <string name="stalemate_message_no_pairs">None of the free tiles match each other, so there is nothing left to take.</string>
+    <plurals name="stalemate_unwinnable_since">
+        <item quantity="one">It became unwinnable with your last move.</item>
+        <item quantity="other">It became unwinnable %d moves ago.</item>
+    </plurals>
+    <string name="stalemate_settings_hint">Rather find out yourself? Turn off Dead End Warnings in the settings.</string>
     <string name="stalemate_reshuffle">Reshuffle Tiles</string>
     <string name="stalemate_undo_to_winnable">Go Back to Winnable Position</string>
+    <!-- Takes back moves to the last position that can still be won -->
+    <plurals name="go_back_moves">
+        <item quantity="one">Go Back %d Move</item>
+        <item quantity="other">Go Back %d Moves</item>
+    </plurals>
+
+    <!-- Undo in a dead end, when one move back is not enough -->
+    <string name="undo_prompt_title">This Game Can\'t Be Won Anymore</string>
+    <plurals name="undo_prompt_message">
+        <item quantity="one">The remaining tiles can no longer all be cleared. Go back to the last position that can still be won?</item>
+        <item quantity="other">The remaining tiles can no longer all be cleared. That happened %d moves ago, so undoing just one move won\'t help. Go back to the last position that can still be won?</item>
+    </plurals>
+    <string name="undo_prompt_single">Undo 1 Move</string>
+
+    <!-- Shown after going back to the last winnable position, over the highlighted pair -->
+    <string name="dead_end_move_label">This pair made the game unwinnable</string>
+    <!-- On the Go Back button while the moves to take back are still being worked out -->
+    <string name="stalemate_finding_way_back">Finding the Way Back…</string>
     <string name="stalemate_restart">Restart Constellation</string>
 
     <!-- Level select -->
@@ -134,6 +157,8 @@
     <string name="settings_section_gameplay">Gameplay</string>
     <string name="settings_highlight_free">Highlight Selectable Tiles</string>
     <string name="settings_highlight_free_summary">Visually distinguish tiles that can currently be selected</string>
+    <string name="settings_warn_dead_ends">Dead End Warnings</string>
+    <string name="settings_warn_dead_ends_summary">Tells you as soon as the game can no longer be won, even while pairs are left. When off, you play on until no pairs remain, and Undo offers to go back to the last winnable position.</string>
     <string name="settings_auto_zoom">Automatic Board Scaling</string>
     <string name="settings_auto_zoom_summary">Dynamically sizes the board to fit all screen sizes. Pinch to zoom in further.</string>
     <string name="settings_show_timer">Show Clock</string>
@@ -230,6 +255,7 @@
     <string name="tile_free">%1$s, free</string>
     <string name="tile_blocked">%1$s, blocked</string>
     <string name="tile_hinted">%1$s, hint</string>
+    <string name="tile_dead_end">%1$s, led into the dead end</string>
     <string name="tile_characters">%1$d of Characters</string>
     <string name="tile_bamboo">%1$d of Bamboo</string>
     <string name="tile_circles">%1$d of Circles</string>

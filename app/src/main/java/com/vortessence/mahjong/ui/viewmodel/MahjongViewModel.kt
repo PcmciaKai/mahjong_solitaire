@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vortessence.mahjong.audio.AudioManager
 import com.vortessence.mahjong.audio.GameSounds
+import com.vortessence.mahjong.data.model.BoardTile
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.DarkMode
@@ -49,6 +50,15 @@ sealed class Screen {
     data object Game : Screen()
     data object Settings : Screen()
     data object Stats : Screen()
+}
+
+/** How far finding the way back to a position that can still be won has got. */
+enum class WayBackStatus {
+    IDLE,
+    // Searching in the background how many moves back it lies
+    SEARCHING,
+    // The player asked to go back, and the moves are being taken back
+    GOING_BACK,
 }
 
 class MahjongViewModel(
@@ -128,6 +138,53 @@ class MahjongViewModel(
         } else {
             null
         }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** How many moves back the last winnable position lies, found for the board with [tiles]. */
+    private class WinnableRewind(val tiles: List<BoardTile>, val moves: Int)
+
+    private val _winnableRewind = MutableStateFlow<WinnableRewind?>(null)
+
+    /**
+     * Once the current game is known to be a dead end: how many moves have to be taken back to
+     * reach a position that can still be won. Null while unknown or not a dead end.
+     */
+    val movesToWinnable: StateFlow<Int?> = combine(_gameState, _winnableRewind) { state, rewind ->
+        rewind?.takeIf { state != null && it.tiles === state.tiles }?.moves
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // Moves back to the last winnable position, while Undo asks whether to go back that far
+    private val _undoPrompt = MutableStateFlow<Int?>(null)
+    val undoPrompt: StateFlow<Int?> = _undoPrompt.asStateFlow()
+
+    // The board the background search for the way back is running for
+    private val _searchingWayBackFor = MutableStateFlow<List<BoardTile>?>(null)
+    // From the player asking to go back until the last move has been taken back
+    private val _goingBack = MutableStateFlow(false)
+
+    val wayBackStatus: StateFlow<WayBackStatus> = combine(
+        _gameState,
+        _searchingWayBackFor,
+        _goingBack,
+    ) { state, searchedTiles, goingBack ->
+        when {
+            goingBack -> WayBackStatus.GOING_BACK
+            state != null && searchedTiles === state.tiles -> WayBackStatus.SEARCHING
+            else -> WayBackStatus.IDLE
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, WayBackStatus.IDLE)
+
+    /** The pair whose removal made the game unwinnable, for the board with [tiles]. */
+    private class DeadEndMove(val tiles: List<BoardTile>, val pair: Pair<Int, Int>)
+
+    private val _deadEndMove = MutableStateFlow<DeadEndMove?>(null)
+
+    /**
+     * After going back to the last winnable position: the pair whose removal led into the dead
+     * end, back on the board. Shown until the board changes again.
+     */
+    val deadEndPair: StateFlow<Pair<Int, Int>?> = combine(_gameState, _deadEndMove) { state, move ->
+        move?.takeIf { state != null && it.tiles === state.tiles }?.pair
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var timerJob: Job? = null
@@ -210,6 +267,9 @@ class MahjongViewModel(
         actionJob?.cancel()
         deadEndJob?.cancel()
         blockedClearJob?.cancel()
+        _winnableRewind.value = null
+        _undoPrompt.value = null
+        _deadEndMove.value = null
     }
 
     /**
@@ -255,12 +315,25 @@ class MahjongViewModel(
 
     fun onTileTapped(tileId: Int) {
         val current = _gameState.value ?: return
-        if (current.isWon) return
+        // While the moves are being taken back one by one, the board isn't played on. Nor while
+        // the stalemate panel is up: its shade stops taps, but screen readers still reach tiles.
+        if (current.isWon || _goingBack.value || current.showsStalemate(_settings.value.warnDeadEnds)) return
 
         val step = currentTutorialStep
         if (step != null && !TutorialScript.isTapAllowed(step, tileId)) return
 
-        val (newState, result) = MahjongGameEngine.handleTileTap(current, tileId)
+        val (tappedState, result) = MahjongGameEngine.handleTileTap(current, tileId)
+        // Taking a pair off a board that can't be cleared doesn't make it clearable, and the last
+        // winnable position is now one more move back. Only matters with early warnings off,
+        // otherwise the stalemate panel keeps the tiles from being played.
+        val newState = if (
+            result is TileTapResult.Matched && current.isStalemate && !tappedState.isWon
+        ) {
+            rewindFor(current)?.let { _winnableRewind.value = WinnableRewind(tappedState.tiles, it + 1) }
+            tappedState.copy(isStalemate = true)
+        } else {
+            tappedState
+        }
         _gameState.value = newState
 
         if (step != null && TutorialScript.isStepComplete(step, result, newState)) {
@@ -341,9 +414,28 @@ class MahjongViewModel(
         _tutorialStepIndex.value = (index + 1).takeIf { it < TutorialScript.steps.size }
     }
 
+    /**
+     * Takes back the last move. If the game is known to be a dead end that one move back doesn't
+     * escape (possible when early warnings are off), the player is first asked whether to go back
+     * to the last winnable position instead, see [undoPrompt].
+     */
     fun undo() {
         // Undo and hints would get in the way of the guided tutorial steps
-        if (_tutorialStepIndex.value != null) return
+        if (_tutorialStepIndex.value != null || _goingBack.value) return
+        val current = _gameState.value ?: return
+        if (current.moveHistory.isEmpty()) return
+        val movesBack = rewindFor(current)
+        if (current.isStalemate && movesBack != null && movesBack > 1) {
+            _undoPrompt.value = movesBack
+            return
+        }
+        undoSingleMove()
+    }
+
+    /** Takes back just the last move, also when that doesn't escape a dead end. */
+    fun undoSingleMove() {
+        _undoPrompt.value = null
+        if (_tutorialStepIndex.value != null || _goingBack.value) return
         val current = _gameState.value ?: return
         if (current.moveHistory.isNotEmpty()) {
             actionJob?.cancel()
@@ -355,33 +447,125 @@ class MahjongViewModel(
         }
     }
 
+    fun dismissUndoPrompt() {
+        _undoPrompt.value = null
+    }
+
     /**
      * Takes back as many moves as needed to reach a position that can still be won. Offered when
      * the player hits a dead end, where undoing a single move often doesn't help.
+     *
+     * The moves are taken back one after the other, so the player sees the tiles return, and
+     * the pair that led into the dead end is pointed out at the end ([deadEndPair]). It all
+     * counts as a single undo.
      */
     fun undoToWinnable() {
+        _undoPrompt.value = null
         if (_tutorialStepIndex.value != null) return
-        runAction { current ->
-            MahjongGameEngine.undoToWinnable(current).takeIf { it !== current }
+        val requested = _gameState.value ?: return
+        if (requested.isWon || requested.moveHistory.isEmpty() || actionJob?.isActive == true) return
+        _goingBack.value = true
+        actionJob = viewModelScope.launch {
+            try {
+                // The background search may be finding the way back right now: wait for it
+                // rather than run the same search twice
+                deadEndJob?.join()
+                val current = _gameState.value?.takeIf { it.tiles === requested.tiles } ?: return@launch
+                val known = rewindFor(current)
+                val steps = withContext(computeDispatcher) {
+                    val moves = known
+                        ?: (current.moveHistory.size - MahjongGameEngine.undoToWinnable(current).moveHistory.size)
+                    MahjongGameEngine.rewind(current, moves)
+                }
+                if (steps.isEmpty() || _gameState.value !== current) return@launch
+                deadEndJob?.cancel()
+                playRewind(steps)
+                // The pair taken back last is the one whose removal led into the dead end
+                val deadEndMove = current.moveHistory[current.moveHistory.size - steps.size]
+                _deadEndMove.value = DeadEndMove(steps.last().tiles, deadEndMove.tileId1 to deadEndMove.tileId2)
+                saveCurrentGame()
+            } finally {
+                _goingBack.value = false
+            }
         }
     }
 
     /**
-     * The engine only searches small boards for dead ends after every move. Mid-sized boards are
-     * searched here in the background, so a dead end shows up closer to the move that caused it.
+     * Shows the positions of [steps] one after the other, the tiles of each pair flying back to
+     * their places, or just the last one without animations.
+     */
+    private suspend fun playRewind(steps: List<GameState>) {
+        if (_settings.value.animationsEnabled && steps.size > 1) {
+            val pause = (REWIND_DURATION_MS / steps.size).coerceIn(REWIND_STEP_MIN_MS, REWIND_STEP_MAX_MS)
+            for (step in steps.dropLast(1)) {
+                // Only the last position counts; on the way there the stalemate panel makes way
+                _gameState.value = step.copy(isStalemate = false)
+                sounds.playTileSelect()
+                delay(pause.milliseconds)
+            }
+        }
+        _gameState.value = steps.last()
+        sounds.playTileSelect()
+    }
+
+    /** The moves back to the last winnable position, if already found for the board of [state]. */
+    private fun rewindFor(state: GameState): Int? =
+        _winnableRewind.value?.takeIf { it.tiles === state.tiles }?.moves
+
+    /**
+     * The engine only searches small boards for dead ends after every move. Bigger boards are
+     * searched here in the background, so a dead end shows up closer to the move that caused it:
+     * mid-sized ones right away, big ones once the player pauses, with a far longer search.
+     * Once a dead end is known, this also finds how far back the last winnable position lies.
      */
     private fun checkForDeadEnd(state: GameState) {
         deadEndJob?.cancel()
-        if (state.isStalemate || state.remainingTilesCount > BACKGROUND_DEAD_END_MAX_TILES) return
+        if (state.isWon || state.remainingTilesCount == 0) return
         deadEndJob = viewModelScope.launch {
-            val isDeadEnd = withContext(computeDispatcher) { MahjongGameEngine.isDeadEnd(state) }
-            if (!isDeadEnd) return@launch
-            // Selecting tiles meanwhile is fine, but if the board itself changed the result is
-            // outdated; the check started for the new board covers it
-            val current = _gameState.value ?: return@launch
-            if (current.tiles !== state.tiles) return@launch
-            _gameState.value = current.copy(isStalemate = true, selectedTileId = null, hintPair = null)
+            if (!state.isStalemate) {
+                val isBig = state.remainingTilesCount > BACKGROUND_DEAD_END_MAX_TILES
+                // Most moves follow each other quickly; the next move cancels this anyway
+                if (isBig) delay(BIG_BOARD_DEAD_END_IDLE_DELAY)
+                val isDeadEnd = withContext(computeDispatcher) {
+                    MahjongGameEngine.isDeadEnd(
+                        state,
+                        maxStates = if (isBig) {
+                            BIG_BOARD_DEAD_END_MAX_STATES
+                        } else {
+                            MahjongGameEngine.BACKGROUND_DEAD_END_MAX_STATES
+                        },
+                    ) { isActive }
+                }
+                if (!isDeadEnd) return@launch
+                // Selecting tiles meanwhile is fine, but if the board itself changed the result is
+                // outdated; the check started for the new board covers it
+                val current = _gameState.value ?: return@launch
+                if (current.tiles !== state.tiles) return@launch
+                _gameState.value = if (_settings.value.warnDeadEnds) {
+                    current.copy(isStalemate = true, selectedTileId = null, hintPair = null)
+                } else {
+                    // Play goes on undisturbed; the dead end is only remembered for Undo
+                    current.copy(isStalemate = true)
+                }
+            }
+            findWinnableRewind(state)
         }
+    }
+
+    private suspend fun findWinnableRewind(state: GameState) {
+        if (state.moveHistory.isEmpty() || rewindFor(state) != null) return
+        _searchingWayBackFor.value = state.tiles
+        val target = try {
+            withContext(computeDispatcher) {
+                // Stops once the board has moved on (e.g. reshuffled) and the job is cancelled
+                MahjongGameEngine.undoToWinnable(state) { isActive }
+            }
+        } finally {
+            // A search started for a newer board meanwhile keeps its mark
+            if (_searchingWayBackFor.value === state.tiles) _searchingWayBackFor.value = null
+        }
+        if (_gameState.value?.tiles !== state.tiles) return
+        _winnableRewind.value = WinnableRewind(state.tiles, state.moveHistory.size - target.moveHistory.size)
     }
 
     fun requestHint() {
@@ -405,6 +589,8 @@ class MahjongViewModel(
         actionJob = viewModelScope.launch {
             val updated = withContext(computeDispatcher) { compute(current) } ?: return@launch
             if (_gameState.value !== current) return@launch
+            // A dead-end search still running for the old board is of no use anymore
+            if (updated.tiles !== current.tiles) deadEndJob?.cancel()
             _gameState.value = updated
             saveCurrentGame()
             sounds.playTileSelect()
@@ -459,7 +645,7 @@ class MahjongViewModel(
         return _currentScreen.value == Screen.Game &&
             state.isPlaying &&
             !state.isWon &&
-            !state.isStalemate &&
+            !state.showsStalemate(_settings.value.warnDeadEnds) &&
             state.remainingTilesCount > 0 &&
             !TutorialScript.isTutorial(state)
     }
@@ -490,8 +676,16 @@ class MahjongViewModel(
     companion object {
         private val BLOCKED_FLASH_DURATION = 350.milliseconds
 
-        // Bigger boards are too expensive to prove dead within the solver budget
+        // Boards up to this size are searched for dead ends right after every move
         private const val BACKGROUND_DEAD_END_MAX_TILES = 48
+        // Bigger ones once the player pauses, with a longer search that stops at the next move
+        private val BIG_BOARD_DEAD_END_IDLE_DELAY = 1500.milliseconds
+        private const val BIG_BOARD_DEAD_END_MAX_STATES = 300_000
+        // Going back to a winnable position takes about this long, however many moves it is,
+        // but each pair gets at least a glimpse and no more than a short beat
+        private const val REWIND_DURATION_MS = 1800L
+        private const val REWIND_STEP_MIN_MS = 70L
+        private const val REWIND_STEP_MAX_MS = 320L
         // The board's match animation (600 ms) plus a short pause before the win dialog
         private val WIN_REVEAL_DELAY = 780.milliseconds
 

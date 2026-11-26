@@ -13,6 +13,7 @@ import com.vortessence.mahjong.data.repository.GameResult
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.ui.viewmodel.MahjongViewModel
 import com.vortessence.mahjong.ui.viewmodel.Screen
+import com.vortessence.mahjong.ui.viewmodel.WayBackStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -260,21 +261,29 @@ class MahjongViewModelTest {
 
     @Test
     fun blockedFlashIsClearedAfterAShortTime() {
-        continueFrom(stalemateSave())
-        viewModel.onTileTapped(2)
-        assertEquals(2, viewModel.gameState.value!!.blockedTileId)
+        // East, South, East in a row and a loose South: the South in the middle is blocked
+        continueFrom(
+            boardOf(
+                listOf(
+                    savedTile(0, TileSuit.WIND, 1, x = 0f),
+                    savedTile(1, TileSuit.WIND, 2, x = 2f),
+                    savedTile(2, TileSuit.WIND, 1, x = 4f),
+                    savedTile(3, TileSuit.WIND, 2, x = 20f),
+                )
+            )
+        )
+        assertFalse(viewModel.gameState.value!!.isStalemate)
+        viewModel.onTileTapped(1)
+        assertEquals(1, viewModel.gameState.value!!.blockedTileId)
         scheduler.advanceTimeBy(400)
         scheduler.runCurrent()
         assertNull(viewModel.gameState.value!!.blockedTileId)
     }
 
-    /**
-     * 22 tiles like in the bug report: ten free pairs plus two Seasons stacked on top of each
-     * other. Pairs are left, but the board can't be cleared; too big for the per-move check.
-     */
-    private fun deadEndWith22Tiles(): SavedGameState {
+    /** Ten free pairs, ids 0 to 19, out of each other's way. */
+    private fun tenFreePairs(): List<SavedTile> {
         val suits = listOf(TileSuit.BAMBOO, TileSuit.CHARACTER)
-        val freePairs = (0 until 10).flatMap { pair ->
+        return (0 until 10).flatMap { pair ->
             val suit = suits[pair % 2]
             val value = pair / 2 + 1
             listOf(
@@ -282,25 +291,60 @@ class MahjongViewModelTest {
                 savedTile(pair * 2 + 1, suit, value, x = pair * 8f + 4f, z = 0).copy(y = 4f),
             )
         }
-        val stacked = listOf(
+    }
+
+    private fun boardOf(tiles: List<SavedTile>) = SavedGameState(
+        constellationId = "jade_pillar",
+        levelIndex = 1,
+        timerSeconds = 0L,
+        movesCount = 0,
+        tiles = tiles,
+        moveHistory = emptyList(),
+    )
+
+    /**
+     * 22 tiles like in the bug report: ten free pairs plus two Seasons stacked on top of each
+     * other. Pairs are left, but the board can't be cleared.
+     */
+    private fun deadEndWith22Tiles() = boardOf(
+        tenFreePairs() + listOf(
             savedTile(20, TileSuit.SEASON, 1, x = 100f, z = 0),
             savedTile(21, TileSuit.SEASON, 2, x = 100f, z = 1),
         )
-        return SavedGameState(
-            constellationId = "jade_pillar",
-            levelIndex = 1,
-            timerSeconds = 0L,
-            movesCount = 0,
-            tiles = freePairs + stacked,
-            moveHistory = emptyList(),
+    )
+
+    /**
+     * Ten free pairs plus a row of East, South, East, South: only the two ends are ever free, and
+     * they don't match. Not a buried pair, so only the solver finds it, and 24 tiles are too many
+     * for the per-move search.
+     */
+    private fun rowDeadEndWith24Tiles() = boardOf(
+        tenFreePairs() + listOf(
+            savedTile(20, TileSuit.WIND, 1, x = 200f),
+            savedTile(21, TileSuit.WIND, 2, x = 202f),
+            savedTile(22, TileSuit.WIND, 1, x = 204f),
+            savedTile(23, TileSuit.WIND, 2, x = 206f),
         )
+    )
+
+    @Test
+    fun buriedPairIsFoundRightAwayOnAnyBoardSize() {
+        repository.savedGameFlow.value = deadEndWith22Tiles()
+        scheduler.runCurrent()
+        viewModel.continueGame()
+        // Before any background work has run
+        assertTrue(viewModel.gameState.value!!.isStalemate)
     }
 
     @Test
     fun deadEndOnMidSizedBoardIsFoundInBackground() {
-        continueFrom(deadEndWith22Tiles())
+        repository.savedGameFlow.value = rowDeadEndWith24Tiles()
+        scheduler.runCurrent()
+        viewModel.continueGame()
+        assertFalse("Not known before the search", viewModel.gameState.value!!.isStalemate)
+        scheduler.runCurrent()
         val state = viewModel.gameState.value!!
-        assertEquals(22, state.remainingTilesCount)
+        assertEquals(24, state.remainingTilesCount)
         assertTrue("Pairs are still available", state.availablePairsCount > 0)
         assertTrue("The background check reports the dead end", state.isStalemate)
     }
@@ -330,6 +374,187 @@ class MahjongViewModelTest {
         assertFalse(state.isStalemate)
         assertTrue(state.moveHistory.isEmpty())
         assertEquals(1, repository.savedGameFlow.value!!.undosUsed)
+    }
+
+    /**
+     * Four Seasons, two of them stacked, plus a Characters and a Bamboo pair. Matching the two
+     * loose Seasons was the losing move; the Characters were taken after it. The Bamboo pair is
+     * still free, so this is a dead end with pairs left, two moves past the last winnable position.
+     */
+    private fun twoMovesPastTheTrap() = SavedGameState(
+        constellationId = "jade_pillar",
+        levelIndex = 1,
+        timerSeconds = 0L,
+        movesCount = 2,
+        tiles = listOf(
+            savedTile(0, TileSuit.SEASON, 1, x = 0f, removed = true),
+            savedTile(1, TileSuit.SEASON, 2, x = 6f, removed = true),
+            savedTile(2, TileSuit.SEASON, 3, x = 12f, z = 1),
+            savedTile(3, TileSuit.SEASON, 4, x = 12f, z = 0),
+            savedTile(4, TileSuit.CHARACTER, 7, x = 20f, removed = true),
+            savedTile(5, TileSuit.CHARACTER, 7, x = 26f, removed = true),
+            savedTile(6, TileSuit.BAMBOO, 2, x = 32f),
+            savedTile(7, TileSuit.BAMBOO, 2, x = 38f),
+        ),
+        moveHistory = listOf(Move(0, 1), Move(4, 5)),
+    )
+
+    private fun turnOffDeadEndWarnings() {
+        repository.settingsFlow.value = GameSettings(warnDeadEnds = false)
+        scheduler.runCurrent()
+    }
+
+    /** Lets the moves taken back one by one play out. */
+    private fun finishGoingBack() {
+        scheduler.advanceTimeBy(3_000)
+        scheduler.runCurrent()
+    }
+
+    @Test
+    fun deadEndPanelTellsHowFarBackTheGameWasWinnable() {
+        continueFrom(twoMovesPastTheTrap())
+        val state = viewModel.gameState.value!!
+        assertTrue(state.availablePairsCount > 0)
+        assertTrue(state.showsStalemate(warnDeadEnds = true))
+        assertEquals(2, viewModel.movesToWinnable.value)
+
+        viewModel.undoToWinnable()
+        finishGoingBack()
+        val back = viewModel.gameState.value!!
+        assertFalse(back.isStalemate)
+        assertTrue(back.moveHistory.isEmpty())
+        assertNull("The count belonged to the old position", viewModel.movesToWinnable.value)
+    }
+
+    @Test
+    fun tilesCantBePlayedBehindTheStalematePanel() {
+        continueFrom(twoMovesPastTheTrap())
+        // The free Bamboo pair, as a screen reader could still reach it
+        viewModel.onTileTapped(6)
+        viewModel.onTileTapped(7)
+        val state = viewModel.gameState.value!!
+        assertEquals(2, state.moveHistory.size)
+        assertNull(state.selectedTileId)
+    }
+
+    @Test
+    fun withoutWarningsPlayGoesOnInADeadEnd() {
+        turnOffDeadEndWarnings()
+        continueFrom(twoMovesPastTheTrap())
+        val state = viewModel.gameState.value!!
+        assertTrue("The dead end is still known", state.isStalemate)
+        assertFalse("...but not shown", state.showsStalemate(warnDeadEnds = false))
+        advanceSeconds(2)
+        assertEquals("The clock keeps running", 2L, viewModel.timerSeconds.value)
+    }
+
+    @Test
+    fun withoutWarningsBackgroundCheckKeepsTheSelection() {
+        turnOffDeadEndWarnings()
+        repository.savedGameFlow.value = rowDeadEndWith24Tiles()
+        scheduler.runCurrent()
+        viewModel.continueGame()
+        viewModel.onTileTapped(0)
+        scheduler.runCurrent()
+        val state = viewModel.gameState.value!!
+        assertTrue(state.isStalemate)
+        assertEquals(0, state.selectedTileId)
+    }
+
+    @Test
+    fun undoInDeadEndOffersToGoBackToWinnablePosition() {
+        turnOffDeadEndWarnings()
+        continueFrom(twoMovesPastTheTrap())
+        viewModel.undo()
+        assertEquals(2, viewModel.undoPrompt.value)
+        assertEquals("Nothing is undone before the player chooses", 2, viewModel.gameState.value!!.moveHistory.size)
+
+        viewModel.undoToWinnable()
+        finishGoingBack()
+        assertNull(viewModel.undoPrompt.value)
+        val state = viewModel.gameState.value!!
+        assertTrue(state.moveHistory.isEmpty())
+        assertFalse(state.isStalemate)
+        assertEquals("Going back counts as one undo", 1, state.undosUsed)
+    }
+
+    @Test
+    fun undoPromptCanStillUndoASingleMove() {
+        turnOffDeadEndWarnings()
+        continueFrom(twoMovesPastTheTrap())
+        viewModel.undo()
+        viewModel.undoSingleMove()
+        scheduler.runCurrent()
+        assertNull(viewModel.undoPrompt.value)
+        val state = viewModel.gameState.value!!
+        assertEquals(1, state.moveHistory.size)
+        assertTrue("Still past the losing move", state.isStalemate)
+        assertEquals(1, viewModel.movesToWinnable.value)
+
+        // One move back is enough now, so Undo doesn't ask again
+        viewModel.undo()
+        scheduler.runCurrent()
+        assertNull(viewModel.undoPrompt.value)
+        assertTrue(viewModel.gameState.value!!.moveHistory.isEmpty())
+    }
+
+    @Test
+    fun playingOnInAKnownDeadEndKeepsCountingTheWayBack() {
+        turnOffDeadEndWarnings()
+        continueFrom(twoMovesPastTheTrap())
+        assertEquals(2, viewModel.movesToWinnable.value)
+        // The last free pair; only the stacked Seasons are left after it
+        viewModel.onTileTapped(6)
+        viewModel.onTileTapped(7)
+        scheduler.runCurrent()
+        val state = viewModel.gameState.value!!
+        assertTrue("No pairs left: the panel shows now", state.showsStalemate(warnDeadEnds = false))
+        assertEquals(3, viewModel.movesToWinnable.value)
+    }
+
+    @Test
+    fun goingBackWhileTheSearchStillRunsWaitsForIt() {
+        repository.savedGameFlow.value = twoMovesPastTheTrap()
+        scheduler.runCurrent()
+        viewModel.continueGame()
+        // Before the background search for the way back has run
+        viewModel.undoToWinnable()
+        scheduler.runCurrent()
+        assertEquals("Still taking the moves back", WayBackStatus.GOING_BACK, viewModel.wayBackStatus.value)
+        finishGoingBack()
+        val state = viewModel.gameState.value!!
+        assertTrue(state.moveHistory.isEmpty())
+        assertFalse(state.isStalemate)
+        assertEquals(1, state.undosUsed)
+        assertEquals(WayBackStatus.IDLE, viewModel.wayBackStatus.value)
+    }
+
+    @Test
+    fun goingBackShowsEachMoveThenPointsOutThePairThatLedIntoTheDeadEnd() {
+        continueFrom(twoMovesPastTheTrap())
+        viewModel.undoToWinnable()
+        scheduler.runCurrent()
+
+        // First the Characters come back, and the panel has made way
+        val midway = viewModel.gameState.value!!
+        assertEquals(1, midway.moveHistory.size)
+        assertFalse(midway.showsStalemate(warnDeadEnds = true))
+        assertEquals(WayBackStatus.GOING_BACK, viewModel.wayBackStatus.value)
+        viewModel.onTileTapped(6)
+        assertNull("The board isn't played on meanwhile", viewModel.gameState.value!!.selectedTileId)
+
+        finishGoingBack()
+        val back = viewModel.gameState.value!!
+        assertTrue(back.moveHistory.isEmpty())
+        assertEquals("The loose Seasons were the losing pair", 0 to 1, viewModel.deadEndPair.value)
+        assertEquals(WayBackStatus.IDLE, viewModel.wayBackStatus.value)
+        assertEquals(0, repository.savedGameFlow.value!!.moveHistory.size)
+
+        // Gone once the board changes
+        viewModel.onTileTapped(6)
+        viewModel.onTileTapped(7)
+        scheduler.runCurrent()
+        assertNull(viewModel.deadEndPair.value)
     }
 
     @Test

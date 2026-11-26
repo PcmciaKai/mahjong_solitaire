@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,6 +46,8 @@ import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.TutorialStep
+import com.vortessence.mahjong.ui.components.DeadEndMoveLabel
+import com.vortessence.mahjong.ui.viewmodel.WayBackStatus
 import com.vortessence.mahjong.ui.components.GameIntroChip
 import com.vortessence.mahjong.ui.components.GameToolbar
 import com.vortessence.mahjong.ui.components.GameToolbarThickness
@@ -82,6 +85,15 @@ fun GameScreen(
     onRestart: () -> Unit,
     onReshuffle: () -> Unit,
     onUndoToWinnable: () -> Unit = onUndo,
+    // Once known for a dead end: how many moves back the last winnable position lies
+    movesToWinnable: Int? = null,
+    // Set while Undo asks whether to go back that many moves rather than just one
+    undoPromptMoves: Int? = null,
+    onUndoSingleMove: () -> Unit = onUndo,
+    onDismissUndoPrompt: () -> Unit = {},
+    wayBackStatus: WayBackStatus = WayBackStatus.IDLE,
+    // After going back: the pair whose removal led into the dead end
+    deadEndPair: Pair<Int, Int>? = null,
     onNextLevel: () -> Unit,
     onChooseConstellation: () -> Unit,
     onMainMenu: () -> Unit,
@@ -104,6 +116,9 @@ fun GameScreen(
     }
 
     val hasNextLevel = (levelIndex != null) && (levelIndex < totalLevels)
+    val showsStalemate = gameState.showsStalemate(settings.warnDeadEnds)
+    val goingBack = wayBackStatus == WayBackStatus.GOING_BACK
+    val deadEndTileIds = deadEndPair?.let { setOf(it.first, it.second) } ?: emptySet()
 
     val tutorialHighlights = when {
         tutorialStep == null -> emptySet()
@@ -158,6 +173,7 @@ fun GameScreen(
                 gameState = gameState,
                 settings = settings,
                 highlightedTileIds = tutorialHighlights,
+                deadEndTileIds = deadEndTileIds,
                 contentPadding = boardPadding,
                 onTileClick = onTileClick,
                 onTileMatch = onTileMatch,
@@ -179,10 +195,19 @@ fun GameScreen(
                         .padding(top = BOARD_EDGE_MARGIN_VERTICAL)
                 )
 
+                DeadEndMoveLabel(
+                    deadEndPair = deadEndPair,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(insets)
+                        .padding(top = BOARD_EDGE_MARGIN_VERTICAL)
+                )
+
                 val verticalToolbar = toolbarPosition == ToolbarPosition.END
                 // Slides off the table when the game is won or stuck, leaving the stage to the panel
                 AnimatedVisibility(
-                    visible = !gameState.isWon && !gameState.isStalemate,
+                    // Also while the moves are taken back, which plays on the board on its own
+                    visible = !gameState.isWon && !showsStalemate && !goingBack,
                     enter = fadeIn(),
                     exit = fadeOut() + if (verticalToolbar) {
                         slideOutHorizontally { it }
@@ -235,10 +260,12 @@ fun GameScreen(
             }
 
             // No more moves, or no way left to clear the board
-            if (gameState.isStalemate && !gameState.isWon) {
+            if (showsStalemate) {
                 StalematePanel(
                     canUndo = gameState.moveHistory.isNotEmpty(),
                     hasFreePairs = gameState.availablePairsCount > 0,
+                    movesToWinnable = movesToWinnable,
+                    wayBackStatus = wayBackStatus,
                     animate = settings.animationsEnabled,
                     onReshuffle = onReshuffle,
                     onUndoToWinnable = onUndoToWinnable,
@@ -247,6 +274,29 @@ fun GameScreen(
                 )
             }
         }
+    }
+
+    // Undo in a dead end that one move back doesn't escape (with early warnings turned off)
+    if (undoPromptMoves != null) {
+        AlertDialog(
+            onDismissRequest = onDismissUndoPrompt,
+            title = { Text(stringResource(R.string.undo_prompt_title)) },
+            text = {
+                Text(
+                    pluralStringResource(R.plurals.undo_prompt_message, undoPromptMoves, undoPromptMoves)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onUndoToWinnable) {
+                    Text(pluralStringResource(R.plurals.go_back_moves, undoPromptMoves, undoPromptMoves))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onUndoSingleMove) {
+                    Text(stringResource(R.string.undo_prompt_single))
+                }
+            }
+        )
     }
 
     if (showRestartConfirmation) {

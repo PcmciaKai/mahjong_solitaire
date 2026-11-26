@@ -62,6 +62,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val AUTO_ZOOM = booleanPreferencesKey("auto_zoom")
         val SHOW_TIMER = booleanPreferencesKey("show_timer")
         val HIGHLIGHT_FREE_TILES = booleanPreferencesKey("highlight_free_tiles")
+        val WARN_DEAD_ENDS = booleanPreferencesKey("warn_dead_ends")
         val ANIMATIONS = booleanPreferencesKey("animations")
         val VIBRATION = booleanPreferencesKey("vibration")
         val SHOW_CORNER_INDEX = booleanPreferencesKey("show_corner_index")
@@ -132,6 +133,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             autoZoomEnabled = prefs[Keys.AUTO_ZOOM] ?: true,
             showTimer = prefs[Keys.SHOW_TIMER] ?: false,
             highlightFreeTiles = prefs[Keys.HIGHLIGHT_FREE_TILES] ?: false,
+            warnDeadEnds = prefs[Keys.WARN_DEAD_ENDS] ?: true,
             animationsEnabled = !isSystemAnimationScaleZero() && (prefs[Keys.ANIMATIONS] ?: true),
             vibrationEnabled = prefs[Keys.VIBRATION] ?: true,
             showCornerIndex = prefs[Keys.SHOW_CORNER_INDEX] ?: false,
@@ -177,6 +179,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             prefs[Keys.AUTO_ZOOM] = settings.autoZoomEnabled
             prefs[Keys.SHOW_TIMER] = settings.showTimer
             prefs[Keys.HIGHLIGHT_FREE_TILES] = settings.highlightFreeTiles
+            prefs[Keys.WARN_DEAD_ENDS] = settings.warnDeadEnds
             // While the system scale is 0x the exposed value is forced to false, so don't let it
             // overwrite the user's own preference
             if (!isSystemAnimationScaleZero()) {

@@ -62,6 +62,10 @@ fun MahjongApp(viewModel: MahjongViewModel) {
     val continueInfo by viewModel.continueInfo.collectAsStateWithLifecycle()
     val tutorialStep by viewModel.tutorialStep.collectAsStateWithLifecycle()
     val winSummary by viewModel.winSummary.collectAsStateWithLifecycle()
+    val movesToWinnable by viewModel.movesToWinnable.collectAsStateWithLifecycle()
+    val undoPrompt by viewModel.undoPrompt.collectAsStateWithLifecycle()
+    val wayBackStatus by viewModel.wayBackStatus.collectAsStateWithLifecycle()
+    val deadEndPair by viewModel.deadEndPair.collectAsStateWithLifecycle()
     // Not delegated: it is only read inside the game toolbar, so ticks don't recompose the app
     val timerSeconds = viewModel.timerSeconds.collectAsStateWithLifecycle()
 
@@ -147,6 +151,12 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                             onRestart = { viewModel.restartGame() },
                             onReshuffle = { viewModel.reshuffle() },
                             onUndoToWinnable = { viewModel.undoToWinnable() },
+                            movesToWinnable = movesToWinnable,
+                            undoPromptMoves = undoPrompt,
+                            onUndoSingleMove = { viewModel.undoSingleMove() },
+                            onDismissUndoPrompt = { viewModel.dismissUndoPrompt() },
+                            wayBackStatus = wayBackStatus,
+                            deadEndPair = deadEndPair,
                             onNextLevel = { viewModel.playNextLevel() },
                             onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
                             onMainMenu = goToMainMenu,

@@ -225,14 +225,72 @@ object MahjongGameEngine {
      *
      * A game can become unwinnable many moves before the dead end shows, so going back a single
      * move is often not enough.
+     *
+     * Trying every move back in turn costs a full solver run for each position that is already
+     * lost, which adds up to many seconds on big boards. But once a game can't be won, no later
+     * position can be won either, so instead this looks 1, 2, 4, 8... moves back until a
+     * position can be won, and then halves the stretch before it: about twice the logarithm of
+     * the moves in solver runs. The nearest positions are tried first, as they have the fewest
+     * tiles and are solved the quickest, much like going back one move at a time.
+     *
+     * On big boards this can still take a while; it stops early once [keepGoing] returns false,
+     * and the result is then of no use. Going back counts as a single undo, however many moves
+     * it takes.
      */
-    fun undoToWinnable(currentState: GameState): GameState {
+    fun undoToWinnable(currentState: GameState, keepGoing: () -> Boolean = { true }): GameState {
         if (currentState.moveHistory.isEmpty()) return currentState
-        var state = undo(currentState)
-        while (state.moveHistory.isNotEmpty() && !isClearable(state.tiles, WINNABLE_SOLVER_MAX_STATES)) {
-            state = undo(state)
+        // positions[i]: with i + 1 moves taken back. The last one, the deal, can be won.
+        val positions = ArrayList<GameState>(currentState.moveHistory.size)
+        var state = currentState
+        repeat(currentState.moveHistory.size) {
+            state = undo(state, countAsAssist = false)
+            positions += state
         }
-        return state
+        val verdicts = HashMap<Int, Boolean>()
+        val winnable = { i: Int ->
+            verdicts.getOrPut(i) { isClearable(positions[i].tiles, WINNABLE_SOLVER_MAX_STATES) }
+        }
+
+        // Further and further back, until a position can be won
+        var lost = -1
+        var won = positions.lastIndex
+        var probe = 0
+        while (probe < positions.lastIndex && keepGoing()) {
+            if (winnable(probe)) {
+                won = probe
+                break
+            }
+            lost = probe
+            probe = probe * 2 + 1
+        }
+        // Then the fewest moves back in between that can be won
+        var low = lost + 1
+        var high = won
+        while (low < high && keepGoing()) {
+            val middle = (low + high) / 2
+            if (winnable(middle)) high = middle else low = middle + 1
+        }
+        // A winnable position the solver ran out of steps on counts as lost, which can send the
+        // halving further back than needed: come forward again while that turns out to be so
+        while (low - 1 > lost && keepGoing() && winnable(low - 1)) low--
+
+        return positions[low].copy(undosUsed = currentState.undosUsed + 1)
+    }
+
+    /**
+     * Takes back the last [count] moves, e.g. as many as [undoToWinnable] found to be needed, as
+     * a single undo. Returns the position after each move taken back, so they can be shown one
+     * after the other; the last one is the result.
+     */
+    fun rewind(currentState: GameState, count: Int): List<GameState> {
+        val steps = ArrayList<GameState>()
+        var state = currentState
+        repeat(count.coerceAtMost(currentState.moveHistory.size)) {
+            state = undo(state, countAsAssist = false)
+            steps += state
+        }
+        if (steps.isNotEmpty()) steps[steps.lastIndex] = state.copy(undosUsed = currentState.undosUsed + 1)
+        return steps
     }
 
     /**
@@ -246,13 +304,19 @@ object MahjongGameEngine {
 
     /**
      * Whether the board of [state] provably cannot be cleared anymore. Meant for boards too big for
-     * the check that runs after every move, so it is slower and should run in the background.
+     * the check that runs after every move, so it is slower and should run in the background; it
+     * gives up once [keepGoing] returns false.
      */
-    fun isDeadEnd(state: GameState, maxStates: Int = BACKGROUND_DEAD_END_MAX_STATES): Boolean {
+    fun isDeadEnd(
+        state: GameState,
+        maxStates: Int = BACKGROUND_DEAD_END_MAX_STATES,
+        keepGoing: () -> Boolean = { true },
+    ): Boolean {
         if (state.isWon || state.remainingTilesCount == 0) return false
         return BoardSolvabilityGenerator.canBeCleared(
             state.tiles.filter { !it.isRemoved }.map { it.position to it.tile },
             maxStates = maxStates,
+            keepGoing = keepGoing,
         ) == false
     }
 
@@ -310,15 +374,18 @@ object MahjongGameEngine {
     }
 
     /**
-     * Whether the game cannot be finished from here: either no free pair is left, or the few
-     * remaining tiles provably can no longer be cleared (e.g. two matching tiles stacked).
+     * Whether the game cannot be finished from here: either no free pair is left, or the remaining
+     * tiles provably can no longer be cleared. Fast enough to run after every move: boards of any
+     * size are checked for matching tiles buried under each other (e.g. the last two Seasons
+     * stacked), and small ones are searched exhaustively.
      */
     fun isStuck(tiles: List<BoardTile>, availablePairs: List<Pair<Int, Int>>): Boolean {
         val activeTiles = tiles.filter { !it.isRemoved }
         if (activeTiles.isEmpty()) return false
         if (availablePairs.isEmpty()) return true
-        if (activeTiles.size > DEAD_END_CHECK_MAX_TILES) return false
-        return BoardSolvabilityGenerator.canBeCleared(activeTiles.map { it.position to it.tile }) == false
+        val remaining = activeTiles.map { it.position to it.tile }
+        if (activeTiles.size > DEAD_END_CHECK_MAX_TILES) return BoardSolvabilityGenerator.hasBuriedMatch(remaining)
+        return BoardSolvabilityGenerator.canBeCleared(remaining) == false
     }
 
     /**

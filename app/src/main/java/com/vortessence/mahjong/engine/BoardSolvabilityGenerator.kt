@@ -16,6 +16,9 @@ object BoardSolvabilityGenerator {
     private const val TILE_H = 2.0f
     private const val EPS = 0.05f
 
+    /** How often a long search checks whether it is still wanted: every 1024 board states. */
+    private const val KEEP_GOING_CHECK_MASK = 1023
+
     /**
      * Checks if tile B overlaps tile A in the 2D plane.
      */
@@ -82,16 +85,62 @@ object BoardSolvabilityGenerator {
     }
 
     /**
+     * A quick proof that [tiles] can't be cleared, for boards of any size: some tile lies on top
+     * of all the remaining tiles it could be matched with, directly or through the tiles in
+     * between (e.g. the last two Seasons stacked). None of those can become free while it is
+     * there, and it can't be taken without one of them.
+     *
+     * Only finds dead ends of this kind; false doesn't mean the board can be cleared.
+     */
+    fun hasBuriedMatch(tiles: List<Pair<TilePosition, Tile>>): Boolean {
+        val n = tiles.size
+        val groups = tiles.indices.groupBy { tiles[it].second.matchKey }.values.filter { it.size >= 2 }
+        if (groups.isEmpty()) return false
+
+        // The tiles lying on each tile
+        val coveredBy = Array(n) { i ->
+            val a = tiles[i].first
+            (0 until n).filter { j ->
+                val b = tiles[j].first
+                b.z > a.z && isOverlap2D(a.x, a.y, b.x, b.y)
+            }
+        }
+        // Every tile that has to go before tile i can become free from above
+        fun tilesAbove(i: Int): Set<Int> {
+            val seen = HashSet<Int>()
+            val queue = ArrayDeque(coveredBy[i])
+            while (queue.isNotEmpty()) {
+                val j = queue.removeFirst()
+                if (seen.add(j)) queue.addAll(coveredBy[j])
+            }
+            return seen
+        }
+
+        for (members in groups) {
+            val above = members.associateWith { tilesAbove(it) }
+            if (members.any { top -> members.all { it == top || top in above.getValue(it) } }) return true
+        }
+        return false
+    }
+
+    /**
      * Exhaustively checks whether [tiles] can be cleared completely. Works for boards of any size.
-     * Returns null if no verdict was reached within [maxStates] explored board states.
+     * Returns null if no verdict was reached within [maxStates] explored board states, or once
+     * [keepGoing] returns false.
      *
      * Finding a solution is usually quick, even on full boards. Proving that none exists can take
-     * far longer, so on big boards a dead end typically comes back as null rather than false.
+     * far longer, so on big boards a dead end typically comes back as null rather than false,
+     * unless it is of the kind [hasBuriedMatch] spots right away.
      */
-    fun canBeCleared(tiles: List<Pair<TilePosition, Tile>>, maxStates: Int = 20_000): Boolean? {
+    fun canBeCleared(
+        tiles: List<Pair<TilePosition, Tile>>,
+        maxStates: Int = 20_000,
+        keepGoing: () -> Boolean = { true },
+    ): Boolean? {
         val n = tiles.size
         if (n == 0) return true
         if (n % 2 != 0) return false
+        if (hasBuriedMatch(tiles)) return false
 
         // Precompute blocking relations as bit sets of tile indices
         val above = Array(n) { BitSet(n) }
@@ -122,6 +171,7 @@ object BoardSolvabilityGenerator {
             if (mask.isEmpty) return true
             if (mask in deadEnds) return false
             if (++explored > maxStates) return null
+            if ((explored and KEEP_GOING_CHECK_MASK) == 0 && !keepGoing()) return null
 
             val free = ArrayList<Int>()
             var i = mask.nextSetBit(0)

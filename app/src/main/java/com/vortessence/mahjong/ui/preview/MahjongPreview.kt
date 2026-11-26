@@ -201,6 +201,33 @@ fun StalematePreview() {
             onUndo = {},
             onRestart = {},
             onReshuffle = {},
+            movesToWinnable = 3,
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
+    }
+}
+
+/** Right after going back: the pair that led into the dead end, highlighted and named. */
+@Preview(name = "Dead end move", widthDp = 360, heightDp = 800)
+@Composable
+fun DeadEndMovePreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("jade_pillar"))
+    val pair = MahjongGameEngine.findAvailablePairs(state.tiles).first()
+
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        GameScreen(
+            gameState = state,
+            levelIndex = 1,
+            settings = GameSettings(animationsEnabled = false),
+            deadEndPair = pair,
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
             onNextLevel = {},
             onChooseConstellation = {},
             onMainMenu = {},

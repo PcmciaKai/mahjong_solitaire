@@ -20,6 +20,7 @@ import com.vortessence.mahjong.engine.TileTapResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -674,7 +675,122 @@ class MahjongEngineTest {
         assertFalse(back.isStalemate)
         assertTrue("Both moves, including the trap, are taken back", back.moveHistory.isEmpty())
         assertEquals(6, back.remainingTilesCount)
-        assertEquals(2, back.undosUsed)
+        assertEquals("Going back is one undo, however many moves", 1, back.undosUsed)
+    }
+
+    @Test
+    fun testUndoToWinnableFindsTheTrapFarBack() {
+        // The Seasons trap, then six harmless pairs: the trap was 7 moves ago, and every
+        // position since is lost
+        val trap = seasonsTrapState()
+        val extra = (0 until 6).flatMap { i ->
+            val tile = Tile(TileSuit.CHARACTER, i + 1)
+            listOf(
+                BoardTile(id = 10 + i * 2, tile = tile, position = TilePosition(30f + i * 12f, 0f, 0)),
+                BoardTile(id = 11 + i * 2, tile = tile, position = TilePosition(36f + i * 12f, 0f, 0)),
+            )
+        }
+        val tiles = trap.tiles + extra
+        var state = trap.copy(
+            constellation = trap.constellation.copy(positions = tiles.map { it.position }),
+            tiles = MahjongGameEngine.recalculateFreedom(tiles),
+        )
+        state = playPair(state, 0, 1)
+        for (i in 0 until 6) state = playPair(state, 10 + i * 2, 11 + i * 2)
+        assertEquals(7, state.moveHistory.size)
+
+        val back = MahjongGameEngine.undoToWinnable(state)
+        assertTrue("Back to before the trap", back.moveHistory.isEmpty())
+        assertEquals(1, back.undosUsed)
+
+        // From a winnable position one move further on, only that move is taken back
+        val afterOneSafeMove = playPair(MahjongGameEngine.undoToWinnable(state), 10, 11)
+        val trapAgain = playPair(afterOneSafeMove, 0, 1)
+        assertEquals(1, trapAgain.moveHistory.size - MahjongGameEngine.undoToWinnable(trapAgain).moveHistory.size)
+    }
+
+    @Test
+    fun testRewindReturnsEachStepAsOneUndo() {
+        val dead = delayedDeadEndState()
+        val steps = MahjongGameEngine.rewind(dead, 2)
+        assertEquals(listOf(1, 0), steps.map { it.moveHistory.size })
+        assertEquals(1, steps.last().undosUsed)
+        assertEquals("Only the result counts", 0, steps.first().undosUsed)
+    }
+
+    private fun buriedTiles(vararg tiles: Pair<TilePosition, Tile>) = tiles.toList()
+
+    @Test
+    fun testBuriedMatchThroughATileInBetween() {
+        val season = Tile(TileSuit.SEASON, Tile.SEASON_SPRING)
+        val east = Tile(TileSuit.WIND, Tile.WIND_EAST)
+        // A Season on an East Wind on the other Season, the other East Wind loose
+        val tiles = buriedTiles(
+            TilePosition(0f, 0f, 2) to season,
+            TilePosition(0f, 0f, 1) to east,
+            TilePosition(0f, 0f, 0) to Tile(TileSuit.SEASON, Tile.SEASON_WINTER),
+            TilePosition(10f, 0f, 0) to east,
+        )
+        assertTrue(BoardSolvabilityGenerator.hasBuriedMatch(tiles))
+        assertEquals(false, BoardSolvabilityGenerator.canBeCleared(tiles))
+    }
+
+    @Test
+    fun testTwoTowersOfTheSameKindAreNotBuried() {
+        val bamboo = Tile(TileSuit.BAMBOO, 3)
+        // Two Bamboo on top of two Bamboo: take the top two, then the bottom two
+        val tiles = buriedTiles(
+            TilePosition(0f, 0f, 1) to bamboo,
+            TilePosition(0f, 0f, 0) to bamboo,
+            TilePosition(10f, 0f, 1) to bamboo,
+            TilePosition(10f, 0f, 0) to bamboo,
+        )
+        assertFalse(BoardSolvabilityGenerator.hasBuriedMatch(tiles))
+        assertEquals(true, BoardSolvabilityGenerator.canBeCleared(tiles))
+    }
+
+    @Test
+    fun testBuriedPairIsStuckOnBigBoards() {
+        // 40 free pairs plus the last two Seasons stacked: far too many tiles to search
+        val free = (0 until 40).flatMap { i ->
+            val tile = Tile(TileSuit.CHARACTER, i % 9 + 1)
+            listOf(
+                BoardTile(id = i * 2, tile = tile, position = TilePosition(i * 8f, 0f, 0)),
+                BoardTile(id = i * 2 + 1, tile = tile, position = TilePosition(i * 8f + 4f, 10f, 0)),
+            )
+        }
+        val stacked = listOf(
+            BoardTile(id = 80, tile = Tile(TileSuit.SEASON, Tile.SEASON_SPRING), position = TilePosition(400f, 0f, 0)),
+            BoardTile(id = 81, tile = Tile(TileSuit.SEASON, Tile.SEASON_SUMMER), position = TilePosition(400f, 0f, 1)),
+        )
+        val tiles = MahjongGameEngine.recalculateFreedom(free + stacked)
+        assertTrue(MahjongGameEngine.isStuck(tiles, MahjongGameEngine.findAvailablePairs(tiles)))
+    }
+
+    @Test
+    fun testLongSearchStopsWhenNoLongerWanted() {
+        // 16 free pairs and a row of East, South, East, South that never opens up: to prove that,
+        // every order of taking the free pairs is tried, far more than the budget allows
+        val free = (0 until 16).flatMap { i ->
+            val tile = Tile(TileSuit.CHARACTER, i % 9 + 1)
+            listOf(TilePosition(i * 8f, 0f, 0) to tile, TilePosition(i * 8f + 4f, 10f, 0) to tile)
+        }
+        val east = Tile(TileSuit.WIND, Tile.WIND_EAST)
+        val south = Tile(TileSuit.WIND, Tile.WIND_SOUTH)
+        val row = listOf(
+            TilePosition(200f, 0f, 0) to east,
+            TilePosition(202f, 0f, 0) to south,
+            TilePosition(204f, 0f, 0) to east,
+            TilePosition(206f, 0f, 0) to south,
+        )
+        var asked = 0
+        val verdict = BoardSolvabilityGenerator.canBeCleared(
+            free + row,
+            maxStates = 10_000_000,
+            keepGoing = { asked++; false },
+        )
+        assertNull(verdict)
+        assertEquals("Stops the first time it asks", 1, asked)
     }
 
     @Test

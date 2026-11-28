@@ -1,6 +1,11 @@
 package com.vortessence.mahjong.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,7 +59,17 @@ fun TutorialCard(
             .widthIn(max = 560.dp)
             .fillMaxWidth()
     ) {
-        AnimatedContent(targetState = step, label = "TutorialStep") { current ->
+        AnimatedContent(
+            targetState = step,
+            transitionSpec = {
+                if (settings.animationsEnabled) {
+                    fadeIn() togetherWith fadeOut()
+                } else {
+                    EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            label = "TutorialStep",
+        ) { current ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.vortessence.mahjong.data.model.AnimationSpeed
 import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameStats
@@ -64,6 +65,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val HIGHLIGHT_FREE_TILES = booleanPreferencesKey("highlight_free_tiles")
         val WARN_DEAD_ENDS = booleanPreferencesKey("warn_dead_ends")
         val ANIMATIONS = booleanPreferencesKey("animations")
+        val ANIMATION_SPEED = stringPreferencesKey("animation_speed")
         val VIBRATION = booleanPreferencesKey("vibration")
         val SHOW_CORNER_INDEX = booleanPreferencesKey("show_corner_index")
         val LAMP_LIGHTING = booleanPreferencesKey("lamp_lighting")
@@ -89,6 +91,12 @@ class PreferencesRepository(private val context: Context) : GameRepository {
     /** True when "Animator duration scale" in the developer options is set to "Animation off". */
     private fun isSystemAnimationScaleZero(): Boolean =
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+    /** Fallback when no in-app animation speed has been chosen yet. */
+    private fun defaultAnimationSpeed(prefs: Preferences): AnimationSpeed = when {
+        isSystemAnimationScaleZero() || (prefs[Keys.ANIMATIONS] == false) -> AnimationSpeed.OFF
+        else -> AnimationSpeed.NORMAL
+    }
 
     private data class BestTime(val seconds: Long, val isAssisted: Boolean)
 
@@ -125,6 +133,11 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             }
         }
 
+        val defaultSpeed = defaultAnimationSpeed(prefs)
+        val animationSpeed = prefs[Keys.ANIMATION_SPEED]
+            ?.let { name -> AnimationSpeed.entries.firstOrNull { it.name == name } }
+            ?: defaultSpeed
+
         GameSettings(
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             soundVolume = prefs[Keys.SOUND_VOLUME] ?: 1.0f,
@@ -134,7 +147,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             showTimer = prefs[Keys.SHOW_TIMER] ?: false,
             highlightFreeTiles = prefs[Keys.HIGHLIGHT_FREE_TILES] ?: false,
             warnDeadEnds = prefs[Keys.WARN_DEAD_ENDS] ?: true,
-            animationsEnabled = !isSystemAnimationScaleZero() && (prefs[Keys.ANIMATIONS] ?: true),
+            animationSpeed = animationSpeed,
             vibrationEnabled = prefs[Keys.VIBRATION] ?: true,
             showCornerIndex = prefs[Keys.SHOW_CORNER_INDEX] ?: false,
             lampLightingEnabled = prefs[Keys.LAMP_LIGHTING] ?: true,
@@ -180,9 +193,10 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             prefs[Keys.SHOW_TIMER] = settings.showTimer
             prefs[Keys.HIGHLIGHT_FREE_TILES] = settings.highlightFreeTiles
             prefs[Keys.WARN_DEAD_ENDS] = settings.warnDeadEnds
-            // While the system scale is 0x the exposed value is forced to false, so don't let it
-            // overwrite the user's own preference
-            if (!isSystemAnimationScaleZero()) {
+            // Only pin an explicit speed once the player picks one, so toggling unrelated settings
+            // still lets Android's "Remove animations" (0x scale) turn animations off automatically
+            if (prefs[Keys.ANIMATION_SPEED] != null || settings.animationSpeed != defaultAnimationSpeed(prefs)) {
+                prefs[Keys.ANIMATION_SPEED] = settings.animationSpeed.name
                 prefs[Keys.ANIMATIONS] = settings.animationsEnabled
             }
             prefs[Keys.VIBRATION] = settings.vibrationEnabled

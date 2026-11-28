@@ -1,0 +1,9 @@
+- Redesigned menus, dialogs and in-game toolbar, with a light, dark or system theme
+- The clock is now optional
+- The win screen compares your time with your previous best
+- Clearer dead-end message
+- Animated rewind to the last winnable position, highlighting the pair that caused it
+- Option to turn off early dead-end warnings
+- Faster dead-end detection, now also on big boards
+- Smoother zooming and bug fixes
+- Option to change animation speed (or disable)

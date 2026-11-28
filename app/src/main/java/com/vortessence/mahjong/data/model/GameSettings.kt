@@ -2,6 +2,8 @@ package com.vortessence.mahjong.data.model
 
 import androidx.annotation.StringRes
 import com.vortessence.mahjong.R
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 enum class TableSurface(@param:StringRes val labelRes: Int, @param:StringRes val descriptionRes: Int) {
     GREEN_MAT(R.string.surface_green_mat, R.string.surface_green_mat_description),
@@ -15,6 +17,21 @@ enum class DarkMode(@param:StringRes val labelRes: Int) {
     SYSTEM(R.string.settings_dark_mode_system),
     LIGHT(R.string.settings_dark_mode_light),
     DARK(R.string.settings_dark_mode_dark),
+}
+
+/** How fast animations play, or off altogether. */
+enum class AnimationSpeed(
+    @param:StringRes val labelRes: Int,
+    /** Multiplier for normal-speed durations; 0 turns animations off. */
+    val durationScale: Float,
+) {
+    OFF(R.string.settings_animation_speed_off, 0f),
+    SLOW(R.string.settings_animation_speed_slow, 1.5f),
+    NORMAL(R.string.settings_animation_speed_normal, 1.0f),
+    FAST(R.string.settings_animation_speed_fast, 0.5f);
+
+    fun scaleDuration(normalMs: Int): Int = (normalMs * durationScale).roundToInt()
+    fun scaleDuration(normalMs: Long): Long = (normalMs * durationScale).roundToLong()
 }
 
 @Suppress("unused")
@@ -35,7 +52,7 @@ data class GameSettings(
      * last winnable position instead.
      */
     val warnDeadEnds: Boolean = true,
-    val animationsEnabled: Boolean = true,
+    val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val vibrationEnabled: Boolean = true,
     val showCornerIndex: Boolean = false,
     /** Warm lamp light on the table and the tiles. */
@@ -48,5 +65,6 @@ data class GameSettings(
     val tableSurface: TableSurface = TableSurface.GREEN_MAT,
     val darkMode: DarkMode = DarkMode.SYSTEM,
 ) {
+    val animationsEnabled: Boolean get() = animationSpeed != AnimationSpeed.OFF
     val theme: TableSurface get() = tableSurface
 }

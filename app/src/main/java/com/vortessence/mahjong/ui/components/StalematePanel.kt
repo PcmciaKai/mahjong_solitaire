@@ -1,6 +1,8 @@
 package com.vortessence.mahjong.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -301,7 +303,11 @@ private fun StalemateActions(
  * a few seconds, as it lies over the top of the board; the highlight itself stays.
  */
 @Composable
-fun DeadEndMoveLabel(deadEndPair: Pair<Int, Int>?, modifier: Modifier = Modifier) {
+fun DeadEndMoveLabel(
+    deadEndPair: Pair<Int, Int>?,
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(deadEndPair) {
         visible = deadEndPair != null
@@ -312,8 +318,8 @@ fun DeadEndMoveLabel(deadEndPair: Pair<Int, Int>?, modifier: Modifier = Modifier
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = if (animate) fadeIn() + scaleIn(initialScale = 0.85f) else EnterTransition.None,
+        exit = if (animate) fadeOut() + slideOutVertically { -it } else ExitTransition.None,
         modifier = modifier,
     ) {
         Row(

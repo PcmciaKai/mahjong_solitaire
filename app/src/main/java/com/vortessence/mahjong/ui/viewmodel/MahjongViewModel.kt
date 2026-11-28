@@ -189,6 +189,8 @@ class MahjongViewModel(
 
     private var timerJob: Job? = null
     private var winRevealJob: Job? = null
+    // Held during the brief win-reveal delay so leaving the game or pausing settles it cleanly
+    private var pendingWonState: GameState? = null
     private var blockedClearJob: Job? = null
     // Deals a new board
     private var dealJob: Job? = null
@@ -218,6 +220,7 @@ class MahjongViewModel(
 
     fun navigateTo(screen: Screen) {
         if (screen != Screen.Game) {
+            settlePendingWin()
             pauseTimer()
             saveCurrentGame()
         }
@@ -263,6 +266,7 @@ class MahjongViewModel(
     private fun cancelPendingWork() {
         // A pending win reveal or computation from the previous game must not overwrite the new one
         winRevealJob?.cancel()
+        pendingWonState = null
         dealJob?.cancel()
         actionJob?.cancel()
         deadEndJob?.cancel()
@@ -270,6 +274,14 @@ class MahjongViewModel(
         _winnableRewind.value = null
         _undoPrompt.value = null
         _deadEndMove.value = null
+    }
+
+    /** Finalises a win whose reveal animation was still in flight, without playing its sound off-screen. */
+    private fun settlePendingWin() {
+        val won = pendingWonState ?: return
+        pendingWonState = null
+        winRevealJob?.cancel()
+        _gameState.value = won
     }
 
     /**
@@ -396,12 +408,21 @@ class MahjongViewModel(
         viewModelScope.launch {
             prefsRepo.recordGameWon(gameResult)
         }
-        // Keep isWon false briefly so the final pair has time to animate smashing
-        _gameState.value = wonState.copy(isWon = false)
-        winRevealJob = viewModelScope.launch {
-            delay(WIN_REVEAL_DELAY)
+        val revealDelayMs = _settings.value.animationSpeed.scaleDuration(WIN_REVEAL_DELAY_MS)
+        if (revealDelayMs <= 0L) {
+            pendingWonState = null
             _gameState.value = wonState
             sounds.playWin()
+        } else {
+            // Keep isWon false briefly so the final pair has time to animate smashing
+            pendingWonState = wonState
+            _gameState.value = wonState.copy(isWon = false)
+            winRevealJob = viewModelScope.launch {
+                delay(revealDelayMs.milliseconds)
+                pendingWonState = null
+                _gameState.value = wonState
+                sounds.playWin()
+            }
         }
     }
 
@@ -423,7 +444,7 @@ class MahjongViewModel(
         // Undo and hints would get in the way of the guided tutorial steps
         if (_tutorialStepIndex.value != null || _goingBack.value) return
         val current = _gameState.value ?: return
-        if (current.moveHistory.isEmpty()) return
+        if (current.isWon || current.remainingTilesCount == 0 || current.moveHistory.isEmpty()) return
         val movesBack = rewindFor(current)
         if (current.isStalemate && movesBack != null && movesBack > 1) {
             _undoPrompt.value = movesBack
@@ -437,7 +458,7 @@ class MahjongViewModel(
         _undoPrompt.value = null
         if (_tutorialStepIndex.value != null || _goingBack.value) return
         val current = _gameState.value ?: return
-        if (current.moveHistory.isNotEmpty()) {
+        if (!current.isWon && current.remainingTilesCount > 0 && current.moveHistory.isNotEmpty()) {
             actionJob?.cancel()
             val updated = MahjongGameEngine.undo(current)
             _gameState.value = updated
@@ -495,8 +516,10 @@ class MahjongViewModel(
      * their places, or just the last one without animations.
      */
     private suspend fun playRewind(steps: List<GameState>) {
+        val speed = _settings.value.animationSpeed
         if (_settings.value.animationsEnabled && steps.size > 1) {
-            val pause = (REWIND_DURATION_MS / steps.size).coerceIn(REWIND_STEP_MIN_MS, REWIND_STEP_MAX_MS)
+            val basePause = (REWIND_DURATION_MS / steps.size).coerceIn(REWIND_STEP_MIN_MS, REWIND_STEP_MAX_MS)
+            val pause = speed.scaleDuration(basePause)
             for (step in steps.dropLast(1)) {
                 // Only the last position counts; on the way there the stalemate panel makes way
                 _gameState.value = step.copy(isStalemate = false)
@@ -585,7 +608,7 @@ class MahjongViewModel(
      */
     private fun runAction(compute: (GameState) -> GameState?) {
         val current = _gameState.value ?: return
-        if (current.isWon || actionJob?.isActive == true) return
+        if (current.isWon || current.remainingTilesCount == 0 || actionJob?.isActive == true) return
         actionJob = viewModelScope.launch {
             val updated = withContext(computeDispatcher) { compute(current) } ?: return@launch
             if (_gameState.value !== current) return@launch
@@ -663,6 +686,7 @@ class MahjongViewModel(
     }
 
     fun onPause() {
+        settlePendingWin()
         pauseTimer()
         saveCurrentGame()
         sounds.onPause()
@@ -686,8 +710,8 @@ class MahjongViewModel(
         private const val REWIND_DURATION_MS = 1800L
         private const val REWIND_STEP_MIN_MS = 70L
         private const val REWIND_STEP_MAX_MS = 320L
-        // The board's match animation (600 ms) plus a short pause before the win dialog
-        private val WIN_REVEAL_DELAY = 780.milliseconds
+        // The board's match animation (600 ms) plus a short pause before the win dialog, at normal speed
+        private const val WIN_REVEAL_DELAY_MS = 780L
 
         val Factory = viewModelFactory {
             initializer {

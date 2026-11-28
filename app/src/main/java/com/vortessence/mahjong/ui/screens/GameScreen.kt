@@ -1,6 +1,8 @@
 package com.vortessence.mahjong.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
@@ -189,6 +191,7 @@ fun GameScreen(
                     },
                     difficulty = stringResource(gameState.constellation.difficulty.labelRes),
                     gameKey = gameState.constellation.id,
+                    animate = settings.animationsEnabled,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .windowInsetsPadding(insets)
@@ -197,6 +200,7 @@ fun GameScreen(
 
                 DeadEndMoveLabel(
                     deadEndPair = deadEndPair,
+                    animate = settings.animationsEnabled,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .windowInsetsPadding(insets)
@@ -206,13 +210,17 @@ fun GameScreen(
                 val verticalToolbar = toolbarPosition == ToolbarPosition.END
                 // Slides off the table when the game is won or stuck, leaving the stage to the panel
                 AnimatedVisibility(
-                    // Also while the moves are taken back, which plays on the board on its own
-                    visible = !gameState.isWon && !showsStalemate && !goingBack,
-                    enter = fadeIn(),
-                    exit = fadeOut() + if (verticalToolbar) {
-                        slideOutHorizontally { it }
+                    // Also while the moves are taken back, or while the final pair is still smashing
+                    visible = !gameState.isWon && gameState.remainingTilesCount > 0 && !showsStalemate && !goingBack,
+                    enter = if (settings.animationsEnabled) fadeIn() else EnterTransition.None,
+                    exit = if (settings.animationsEnabled) {
+                        fadeOut() + if (verticalToolbar) {
+                            slideOutHorizontally { it }
+                        } else {
+                            slideOutVertically { it }
+                        }
                     } else {
-                        slideOutVertically { it }
+                        ExitTransition.None
                     },
                     modifier = Modifier
                         .align(if (verticalToolbar) Alignment.CenterEnd else Alignment.BottomCenter)

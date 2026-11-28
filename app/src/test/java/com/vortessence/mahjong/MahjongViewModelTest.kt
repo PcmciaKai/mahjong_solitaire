@@ -1,6 +1,7 @@
 package com.vortessence.mahjong
 
 import com.vortessence.mahjong.audio.GameSounds
+import com.vortessence.mahjong.data.model.AnimationSpeed
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.model.Move
@@ -61,6 +62,7 @@ class MahjongViewModelTest {
     }
 
     private class FakeSounds : GameSounds {
+        var matches = 0
         var wins = 0
         override fun updateSettings(settings: GameSettings) = Unit
         override fun onResume() = Unit
@@ -68,7 +70,9 @@ class MahjongViewModelTest {
         override fun release() = Unit
         override fun playTileSelect() = Unit
         override fun playTileDeselect() = Unit
-        override fun playTileMatch() = Unit
+        override fun playTileMatch() {
+            matches++
+        }
         override fun playTileBlocked() = Unit
         override fun playWin() {
             wins++
@@ -565,5 +569,91 @@ class MahjongViewModelTest {
         val state = viewModel.gameState.value!!
         assertFalse(state.isStalemate)
         assertEquals(1, state.reshufflesUsed)
+    }
+
+    @Test
+    fun animationsOffRevealsWinAndRewindsImmediately() {
+        repository.settingsFlow.value = GameSettings(animationSpeed = AnimationSpeed.OFF)
+        scheduler.runCurrent()
+
+        continueFrom(oneMatchFromWinning("jade_pillar", levelIndex = 1))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        assertTrue("Win shows at once with animations off", viewModel.gameState.value!!.isWon)
+        assertEquals(1, sounds.matches)
+        assertEquals(1, sounds.wins)
+
+        continueFrom(twoMovesPastTheTrap())
+        viewModel.undoToWinnable()
+        scheduler.runCurrent()
+        assertTrue("Rewind finishes without stepping pauses", viewModel.gameState.value!!.moveHistory.isEmpty())
+        assertEquals(WayBackStatus.IDLE, viewModel.wayBackStatus.value)
+    }
+
+    @Test
+    fun animationSpeedScalesWinRevealDelay() {
+        repository.settingsFlow.value = GameSettings(animationSpeed = AnimationSpeed.FAST)
+        scheduler.runCurrent()
+        continueFrom(oneMatchFromWinning("jade_pillar", levelIndex = 1))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+        assertFalse(viewModel.gameState.value!!.isWon)
+        // Fast: 780 * 0.5 = 390 ms
+        scheduler.advanceTimeBy(450)
+        scheduler.runCurrent()
+        assertTrue(viewModel.gameState.value!!.isWon)
+
+        repository.settingsFlow.value = GameSettings(animationSpeed = AnimationSpeed.SLOW)
+        scheduler.runCurrent()
+        continueFrom(oneMatchFromWinning("jade_pillar", levelIndex = 1))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+        // Slow: 780 * 1.5 = 1170 ms — still waiting past normal delay
+        scheduler.advanceTimeBy(900)
+        scheduler.runCurrent()
+        assertFalse(viewModel.gameState.value!!.isWon)
+        scheduler.advanceTimeBy(350)
+        scheduler.runCurrent()
+        assertTrue(viewModel.gameState.value!!.isWon)
+    }
+
+    @Test
+    fun undoIsIgnoredDuringWinRevealDelay() {
+        continueFrom(oneMatchFromWinning("jade_pillar", levelIndex = 1))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        // Board is cleared, win panel is waiting for the final match animation
+        assertEquals(0, viewModel.gameState.value!!.remainingTilesCount)
+        assertFalse(viewModel.gameState.value!!.isWon)
+
+        viewModel.undo()
+        scheduler.runCurrent()
+        assertEquals(0, viewModel.gameState.value!!.remainingTilesCount)
+        assertNull("Already-won game must not be saved again", repository.savedGameFlow.value)
+
+        scheduler.advanceTimeBy(900)
+        scheduler.runCurrent()
+        assertTrue(viewModel.gameState.value!!.isWon)
+    }
+
+    @Test
+    fun leavingGameDuringWinRevealSettlesWinWithoutOffscreenSound() {
+        continueFrom(oneMatchFromWinning("jade_pillar", levelIndex = 1))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+        assertFalse(viewModel.gameState.value!!.isWon)
+
+        viewModel.navigateTo(Screen.MainMenu)
+        assertTrue(viewModel.gameState.value!!.isWon)
+        scheduler.advanceTimeBy(1_500)
+        scheduler.runCurrent()
+        assertEquals("Win sound must not play on the main menu", 0, sounds.wins)
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
+import com.vortessence.mahjong.data.model.AnimationSpeed
 import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.TableSurface
@@ -234,6 +236,11 @@ fun SettingsScreen(
                                 checked = settings.vibrationEnabled,
                                 onCheckedChange = { onSettingsChanged(settings.copy(vibrationEnabled = it)) },
                             )
+                        },
+                        { shapes ->
+                            CustomItem(shapes) {
+                                AnimationSpeedPicker(settings = settings, onSettingsChanged = onSettingsChanged)
+                            }
                         },
                     ),
                 )
@@ -401,6 +408,50 @@ private fun PickerHeader(title: String, summary: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(modifier = Modifier.height(12.dp))
+}
+
+/** Off, slow, normal or fast animations, as a connected button group. */
+@Composable
+private fun AnimationSpeedPicker(
+    settings: GameSettings,
+    onSettingsChanged: (GameSettings) -> Unit,
+) {
+    PickerHeader(
+        title = stringResource(R.string.settings_animations),
+        summary = stringResource(R.string.settings_animations_summary),
+    )
+
+    val speeds = AnimationSpeed.entries
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+    ) {
+        speeds.forEachIndexed { index, speed ->
+            val selected = speed == settings.animationSpeed
+            ToggleButton(
+                checked = selected,
+                onCheckedChange = { if (!selected) onSettingsChanged(settings.copy(animationSpeed = speed)) },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    speeds.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                // Tighter horizontal padding so all four labels stay on one line on narrow phones
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { role = Role.RadioButton }
+            ) {
+                Text(stringResource(speed.labelRes), maxLines = 1, softWrap = false)
+            }
+        }
+    }
 }
 
 /** System, light or dark colours, as a connected button group. */

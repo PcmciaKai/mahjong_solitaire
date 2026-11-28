@@ -1,6 +1,8 @@
 package com.vortessence.mahjong.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -288,8 +290,9 @@ fun GameIntroChip(
     difficulty: String,
     gameKey: Any,
     modifier: Modifier = Modifier,
+    animate: Boolean = true,
 ) {
-    val visibleState = remember(gameKey) { MutableTransitionState(false) }
+    val visibleState = remember(gameKey) { MutableTransitionState(!animate) }
     LaunchedEffect(gameKey) {
         visibleState.targetState = true
         delay(INTRO_CHIP_DURATION_MS.milliseconds)
@@ -298,8 +301,8 @@ fun GameIntroChip(
 
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = if (animate) fadeIn() + scaleIn(initialScale = 0.85f) else EnterTransition.None,
+        exit = if (animate) fadeOut() + slideOutVertically { -it } else ExitTransition.None,
         modifier = modifier
     ) {
         Row(

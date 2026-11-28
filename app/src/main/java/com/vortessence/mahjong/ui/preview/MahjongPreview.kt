@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.vortessence.mahjong.data.model.AnimationSpeed
 import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.Move
@@ -133,7 +134,7 @@ fun GameWonPreview() {
             gameState = won,
             winSummary = WinSummary(timeSeconds = 187L, previousBestSeconds = 214L, isNewBest = true),
             levelIndex = 6,
-            settings = GameSettings(tableSurface = TableSurface.LEATHER_MAT, animationsEnabled = false),
+            settings = GameSettings(tableSurface = TableSurface.LEATHER_MAT, animationSpeed = AnimationSpeed.OFF),
             onBack = {},
             onTileClick = {},
             onHint = {},
@@ -165,7 +166,7 @@ fun GameWonLightPreview() {
             gameState = won,
             winSummary = WinSummary(timeSeconds = 95L, previousBestSeconds = null, isNewBest = false),
             levelIndex = null,
-            settings = GameSettings(animationsEnabled = false),
+            settings = GameSettings(animationSpeed = AnimationSpeed.OFF),
             onBack = {},
             onTileClick = {},
             onHint = {},
@@ -194,7 +195,7 @@ fun StalematePreview() {
         GameScreen(
             gameState = stuck,
             levelIndex = 1,
-            settings = GameSettings(animationsEnabled = false),
+            settings = GameSettings(animationSpeed = AnimationSpeed.OFF),
             onBack = {},
             onTileClick = {},
             onHint = {},
@@ -220,7 +221,7 @@ fun DeadEndMovePreview() {
         GameScreen(
             gameState = state,
             levelIndex = 1,
-            settings = GameSettings(animationsEnabled = false),
+            settings = GameSettings(animationSpeed = AnimationSpeed.OFF),
             deadEndPair = pair,
             onBack = {},
             onTileClick = {},

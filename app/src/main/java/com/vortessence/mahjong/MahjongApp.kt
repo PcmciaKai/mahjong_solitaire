@@ -104,10 +104,11 @@ fun MahjongApp(viewModel: MahjongViewModel) {
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
-                    if (switchInstantly) {
+                    if (switchInstantly || !settings.animationsEnabled) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        fadeIn(tween(SCREEN_FADE_MS)) togetherWith fadeOut(tween(SCREEN_FADE_MS))
+                        val fadeMs = settings.animationSpeed.scaleDuration(SCREEN_FADE_MS)
+                        fadeIn(tween(fadeMs)) togetherWith fadeOut(tween(fadeMs))
                     }
                 },
                 label = "ScreenTransition",

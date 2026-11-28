@@ -165,6 +165,12 @@
     <string name="settings_show_timer_summary">Displays the time while you play. Your times are recorded for your best times either way.</string>
     <string name="settings_vibration">Vibration &amp; Haptics</string>
     <string name="settings_vibration_summary">Gentle physical feedback on tile selection and matches</string>
+    <string name="settings_animations">Animations</string>
+    <string name="settings_animations_summary">Speed of tile matches, undos and board scaling</string>
+    <string name="settings_animation_speed_off">Off</string>
+    <string name="settings_animation_speed_slow">Slow</string>
+    <string name="settings_animation_speed_normal">Normal</string>
+    <string name="settings_animation_speed_fast">Fast</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_dark_mode">Theme</string>
     <string name="settings_dark_mode_summary">Colours of the menus. The table looks the same in both.</string>

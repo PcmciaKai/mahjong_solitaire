@@ -71,6 +71,7 @@ import com.vortessence.mahjong.engine.BoardSolvabilityGenerator
 import com.vortessence.mahjong.ui.components.tiles.TileLook
 import com.vortessence.mahjong.ui.components.tiles.rememberTileLook
 import com.vortessence.mahjong.ui.theme.GoldHighlight
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,13 +121,16 @@ private const val MATCH_IMPACT = 0.70f
 /** An undone pair flying back to its places: the match animation played backwards, quicker. */
 private const val UNDO_ANIMATION_MS = 420
 
+/** Automatic camera zoom/pan transition duration at normal animation speed. */
+private const val ZOOM_ANIMATION_MS = 500
+
 /** How far the hint's glow reaches beyond its tile, per tile width, with room to spare. */
 private const val HINT_GLOW_REACH = 0.15f
 
 /** Starts the sound this much before the collision, to make up for audio output latency. */
 private const val MATCH_SOUND_LEAD_MS = 15L
 
-/** Ignores the system animator duration scale; the in-app animationsEnabled setting is the switch. */
+/** Ignores the system animator duration scale; the in-app animation speed setting controls timing. */
 private object UnscaledMotion : MotionDurationScale {
     override val scaleFactor: Float = 1f
 }
@@ -138,7 +142,10 @@ private class SmashAnimationItem(
     val animatable: Animatable<Float, AnimationVector1D>,
     // An undone pair: runs from 1 back to 0, its tiles already back on the board
     val reverse: Boolean = false,
-)
+) {
+    var job: Job? = null
+    fun involves(tileId: Int): Boolean = (tile1.id == tileId) || (tile2.id == tileId)
+}
 
 private data class SmashFrame(
     val x1: Float,
@@ -177,15 +184,19 @@ fun MahjongBoard(
 
     // Hint pulse animation
     val hintPulse = remember { Animatable(0f) }
-    LaunchedEffect(gameState.hintPair) {
+    LaunchedEffect(gameState.hintPair, settings.animationsEnabled) {
         if (gameState.hintPair != null) {
-            hintPulse.animateTo(
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
+            if (settings.animationsEnabled) {
+                hintPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    )
                 )
-            )
+            } else {
+                hintPulse.snapTo(1f)
+            }
         } else {
             hintPulse.snapTo(0f)
         }
@@ -292,7 +303,10 @@ private fun BoardContent(
     val cameraTarget = frozenCamera ?: targetTransform
 
     val zoomAnimSpec = if (settings.animationsEnabled) {
-        tween<Float>(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween<Float>(
+            durationMillis = settings.animationSpeed.scaleDuration(ZOOM_ANIMATION_MS),
+            easing = FastOutSlowInEasing,
+        )
     } else {
         snap()
     }
@@ -368,65 +382,112 @@ private fun BoardContent(
     var prevHistory by remember { mutableStateOf(gameState.moveHistory) }
     val latestOnTileMatch by rememberUpdatedState(onTileMatch)
 
-    LaunchedEffect(gameState.moveHistory.size, settings.animationsEnabled) {
+    fun cancelSmashes(predicate: (SmashAnimationItem) -> Boolean) {
+        val toCancel = activeSmashes.filter(predicate)
+        if (toCancel.isEmpty()) return
+        toCancel.forEach { it.job?.cancel() }
+        val cancelledIds = toCancel.mapTo(mutableSetOf()) { it.id }
+        activeSmashes = activeSmashes.filter { it.id !in cancelledIds }
+    }
+
+    fun removeSmash(id: String) {
+        if (activeSmashes.any { it.id == id }) {
+            activeSmashes = activeSmashes.filter { it.id != id }
+        }
+    }
+
+    // Selecting or tapping a blocked tile that is still flying back from an undo settles that pair right away
+    LaunchedEffect(gameState.selectedTileId, blockedFlashId) {
+        val tileId = gameState.selectedTileId ?: blockedFlashId ?: return@LaunchedEffect
+        cancelSmashes { it.reverse && it.involves(tileId) }
+    }
+
+    LaunchedEffect(gameState.moveHistory, settings.animationsEnabled) {
         val history = gameState.moveHistory
         val currentCount = history.size
         val prevMoveCount = prevHistory.size
+        if (!settings.animationsEnabled) {
+            cancelSmashes { true }
+            prevHistory = history
+            return@LaunchedEffect
+        }
+        val animationSpeed = settings.animationSpeed
         // Exactly the last move taken back, not e.g. a new game
         val undoneMove = prevHistory.lastOrNull()
             ?.takeIf { currentCount == prevMoveCount - 1 && history == prevHistory.subList(0, currentCount) }
-        if (currentCount > prevMoveCount && settings.animationsEnabled) {
-            val latestMove = gameState.moveHistory.last()
-            val t1 = gameState.tiles.firstOrNull { it.id == latestMove.tileId1 }
-            val t2 = gameState.tiles.firstOrNull { it.id == latestMove.tileId2 }
-            if (t1 != null && t2 != null) {
-                val animId = "${t1.id}_${t2.id}_${System.nanoTime()}"
-                val smashItem = SmashAnimationItem(
-                    id = animId,
-                    tile1 = t1,
-                    tile2 = t2,
-                    animatable = Animatable(0f)
-                )
-                activeSmashes += smashItem
-                animationScope.launch {
-                    delay(((MATCH_ANIMATION_MS * MATCH_IMPACT).toLong() - MATCH_SOUND_LEAD_MS).milliseconds)
-                    latestOnTileMatch()
-                }
-                animationScope.launch {
-                    // Pinned to 1x so the collision stays in sync with the delayed sound/haptic
-                    withContext(UnscaledMotion) {
-                        smashItem.animatable.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = MATCH_ANIMATION_MS, easing = LinearEasing)
-                        )
+        if (currentCount > prevMoveCount && history.subList(0, prevMoveCount) == prevHistory) {
+            val matchDurationMs = animationSpeed.scaleDuration(MATCH_ANIMATION_MS)
+            val soundDelayMs = ((matchDurationMs * MATCH_IMPACT).toLong() - MATCH_SOUND_LEAD_MS).coerceAtLeast(0L)
+            for (move in history.subList(prevMoveCount, currentCount)) {
+                val t1 = gameState.tiles.firstOrNull { it.id == move.tileId1 }
+                val t2 = gameState.tiles.firstOrNull { it.id == move.tileId2 }
+                if (t1 != null && t2 != null) {
+                    // If either matched tile was still flying back from an undo, settle it first
+                    cancelSmashes { it.reverse && (it.involves(t1.id) || it.involves(t2.id)) }
+                    val animId = "${t1.id}_${t2.id}_${System.nanoTime()}"
+                    val smashItem = SmashAnimationItem(
+                        id = animId,
+                        tile1 = t1,
+                        tile2 = t2,
+                        animatable = Animatable(0f)
+                    )
+                    activeSmashes += smashItem
+                    smashItem.job = animationScope.launch {
+                        try {
+                            // Sound and animation share this job, so undoing cancels both
+                            launch {
+                                delay(soundDelayMs.milliseconds)
+                                latestOnTileMatch()
+                            }
+                            // Pinned to 1x so the collision stays in sync with the delayed sound/haptic
+                            withContext(UnscaledMotion) {
+                                smashItem.animatable.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = matchDurationMs, easing = LinearEasing)
+                                )
+                            }
+                        } finally {
+                            removeSmash(animId)
+                        }
                     }
-                    activeSmashes = activeSmashes.filter { it.id != animId }
                 }
             }
         } else if (currentCount < prevMoveCount) {
-            // Pairs still on their way out are back on the board now
-            activeSmashes = activeSmashes.filter { it.reverse }
-            val t1 = undoneMove?.let { m -> gameState.tiles.firstOrNull { it.id == m.tileId1 && !it.isRemoved } }
-            val t2 = undoneMove?.let { m -> gameState.tiles.firstOrNull { it.id == m.tileId2 && !it.isRemoved } }
-            // A single move taken back flies back; several at once (e.g. by a reshuffle) just appear
-            if (settings.animationsEnabled && t1 != null && t2 != null) {
-                val animId = "undo_${t1.id}_${t2.id}_${System.nanoTime()}"
-                val item = SmashAnimationItem(
-                    id = animId,
-                    tile1 = t1,
-                    tile2 = t2,
-                    animatable = Animatable(1f),
-                    reverse = true,
-                )
-                activeSmashes += item
-                animationScope.launch {
-                    item.animatable.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = UNDO_ANIMATION_MS, easing = LinearEasing)
+            if (undoneMove != null) {
+                // Only the undone pair's outgoing animation needs to stop; earlier ones can finish
+                cancelSmashes { !it.reverse && (it.involves(undoneMove.tileId1) || it.involves(undoneMove.tileId2)) }
+                val t1 = gameState.tiles.firstOrNull { it.id == undoneMove.tileId1 && !it.isRemoved }
+                val t2 = gameState.tiles.firstOrNull { it.id == undoneMove.tileId2 && !it.isRemoved }
+                if (t1 != null && t2 != null) {
+                    val undoDurationMs = animationSpeed.scaleDuration(UNDO_ANIMATION_MS)
+                    val animId = "undo_${t1.id}_${t2.id}_${System.nanoTime()}"
+                    val item = SmashAnimationItem(
+                        id = animId,
+                        tile1 = t1,
+                        tile2 = t2,
+                        animatable = Animatable(1f),
+                        reverse = true,
                     )
-                    activeSmashes = activeSmashes.filter { it.id != animId }
+                    activeSmashes += item
+                    item.job = animationScope.launch {
+                        try {
+                            withContext(UnscaledMotion) {
+                                item.animatable.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(durationMillis = undoDurationMs, easing = LinearEasing)
+                                )
+                            }
+                        } finally {
+                            removeSmash(animId)
+                        }
+                    }
                 }
+            } else {
+                // Several moves taken back at once (e.g. by a reshuffle): cancel in-flight animations
+                cancelSmashes { true }
             }
+        } else if (history != prevHistory) {
+            cancelSmashes { true }
         }
         prevHistory = history
     }
@@ -684,6 +745,7 @@ private fun BoardContent(
                     density = density,
                     showCornerIndex = settings.showCornerIndex,
                     look = tileLook,
+                    layerShading = lighting,
                     lamp = tileLamp
                 )
             }
@@ -817,6 +879,7 @@ private fun DrawScope.drawSmashAnimation(
     density: Density,
     showCornerIndex: Boolean,
     look: TileLook,
+    layerShading: Boolean,
     lamp: LampSpot
 ) {
     val p = smash.animatable.value
@@ -946,6 +1009,7 @@ private fun DrawScope.drawSmashAnimation(
                 transform = transform,
                 showCornerIndex = showCornerIndex,
                 look = look,
+                layerShading = layerShading,
                 lamp = lamp,
                 // Matched tiles keep the selection ring while they fly together; undone ones
                 // were never selected
@@ -964,6 +1028,7 @@ private fun DrawScope.drawSingleAnimatingTile(
     transform: BoardTransform,
     showCornerIndex: Boolean,
     look: TileLook,
+    layerShading: Boolean,
     lamp: LampSpot,
     ring: Boolean
 ) {
@@ -978,6 +1043,7 @@ private fun DrawScope.drawSingleAnimatingTile(
             height = transform.tileHeight,
             showCornerIndex = showCornerIndex,
             look = look,
+            layerShading = layerShading,
             lamp = lamp
         )
         if (ring) {
@@ -992,7 +1058,16 @@ private fun DrawScope.drawSingleAnimatingTile(
         }
     }
     if (alpha < 0.99f) {
-        val bounds = Rect(0f, 0f, size.width, size.height)
+        // Bound the offscreen layer tightly around the scaled tile (with room for depth, shadow
+        // and highlight glow) rather than 0..size, so zoomed/panned tiles aren't clipped
+        val halfW = ((transform.tileWidth * 0.5f) + transform.depthX + (transform.tileWidth * 0.45f)) * scale
+        val halfH = ((transform.tileHeight * 0.5f) + transform.depthY + (transform.tileHeight * 0.45f)) * scale
+        val bounds = Rect(
+            left = pivot.x - halfW,
+            top = pivot.y - halfH,
+            right = pivot.x + halfW,
+            bottom = pivot.y + halfH,
+        )
         val paint = Paint().apply { this.alpha = alpha }
         drawContext.canvas.saveLayer(bounds, paint)
         try {

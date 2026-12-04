@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
@@ -67,6 +68,9 @@ private val TOOLBAR_BOARD_GAP = 4.dp
 /** Space between the tiles and the screen edges that have no toolbar (beyond the system bars). */
 private val BOARD_EDGE_MARGIN_HORIZONTAL = 20.dp
 private val BOARD_EDGE_MARGIN_VERTICAL = 12.dp
+
+/** Extra clearance beyond the system gesture zones (such as the edge back swipe). */
+private val BOARD_GESTURE_MARGIN = 8.dp
 
 @Composable
 fun GameScreen(
@@ -166,6 +170,7 @@ fun GameScreen(
             val insets = WindowInsets.safeDrawing
             val boardPadding = boardContentPadding(
                 insets = insets.asPaddingValues(),
+                gestureInsets = WindowInsets.systemGestures.asPaddingValues(),
                 toolbarPosition = toolbarPosition,
                 bottomBarHeight = scaffoldPadding.calculateBottomPadding(),
                 layoutDirection = LocalLayoutDirection.current
@@ -335,26 +340,43 @@ fun GameScreen(
 private enum class ToolbarPosition { BOTTOM, END, NONE }
 
 /**
- * Where the tiles may go: clear of the system bars and display cutouts, with a little margin, and
- * clear of the floating toolbar along the bottom (or the end, in landscape) or of the tutorial's
- * instruction card ([bottomBarHeight], which already includes the navigation bar). The table
- * itself still fills the whole screen.
+ * Where the tiles may go: clear of the system bars, display cutouts and system gesture zones (so
+ * edge tiles don't fight the system back swipe), with a little margin, and clear of the floating
+ * toolbar along the bottom (or the end, in landscape) or of the tutorial's instruction card
+ * ([bottomBarHeight], which already includes the navigation bar). The table itself still fills the
+ * whole screen.
  */
 private fun boardContentPadding(
     insets: PaddingValues,
+    gestureInsets: PaddingValues,
     toolbarPosition: ToolbarPosition,
     bottomBarHeight: Dp,
     layoutDirection: LayoutDirection,
 ): PaddingValues {
     val toolbarSpace = TOOLBAR_SCREEN_OFFSET + GameToolbarThickness + TOOLBAR_BOARD_GAP
-    val start = insets.calculateStartPadding(layoutDirection) + BOARD_EDGE_MARGIN_HORIZONTAL
-    val top = insets.calculateTopPadding() + BOARD_EDGE_MARGIN_VERTICAL
-    val end = insets.calculateEndPadding(layoutDirection) +
-        if (toolbarPosition == ToolbarPosition.END) toolbarSpace else BOARD_EDGE_MARGIN_HORIZONTAL
+    val start = maxOf(
+        insets.calculateStartPadding(layoutDirection) + BOARD_EDGE_MARGIN_HORIZONTAL,
+        gestureInsets.calculateStartPadding(layoutDirection) + BOARD_GESTURE_MARGIN,
+    )
+    val top = maxOf(
+        insets.calculateTopPadding() + BOARD_EDGE_MARGIN_VERTICAL,
+        gestureInsets.calculateTopPadding() + BOARD_GESTURE_MARGIN,
+    )
+    val end = if (toolbarPosition == ToolbarPosition.END) {
+        insets.calculateEndPadding(layoutDirection) + toolbarSpace
+    } else {
+        maxOf(
+            insets.calculateEndPadding(layoutDirection) + BOARD_EDGE_MARGIN_HORIZONTAL,
+            gestureInsets.calculateEndPadding(layoutDirection) + BOARD_GESTURE_MARGIN,
+        )
+    }
     val bottom = when {
         toolbarPosition == ToolbarPosition.BOTTOM -> insets.calculateBottomPadding() + toolbarSpace
         bottomBarHeight > 0.dp -> bottomBarHeight + BOARD_EDGE_MARGIN_VERTICAL
-        else -> insets.calculateBottomPadding() + BOARD_EDGE_MARGIN_VERTICAL
+        else -> maxOf(
+            insets.calculateBottomPadding() + BOARD_EDGE_MARGIN_VERTICAL,
+            gestureInsets.calculateBottomPadding() + BOARD_GESTURE_MARGIN,
+        )
     }
     return PaddingValues(start = start, top = top, end = end, bottom = bottom)
 }

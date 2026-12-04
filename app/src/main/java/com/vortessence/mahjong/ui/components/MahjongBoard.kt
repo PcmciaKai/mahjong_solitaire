@@ -12,8 +12,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +48,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +80,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -505,7 +511,11 @@ private fun BoardContent(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(canvasW, canvasH) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
+                // Only take over single-finger drags while actually zoomed in; at 1x, only a
+                // two-finger pinch starts a transform so slightly wobbly taps are never cancelled.
+                detectBoardTransformGestures(
+                    canSingleFingerPan = { userScale > MIN_USER_ZOOM },
+                ) { centroid, pan, zoom ->
                     val oldScale = userScale
                     val newScale = (oldScale * zoom).coerceIn(MIN_USER_ZOOM, MAX_USER_ZOOM)
                     // Keep the board point under the fingers in place while zooming
@@ -528,11 +538,22 @@ private fun BoardContent(
                 }
             }
             .pointerInput(canvasW, canvasH) {
-                detectTapGestures { offset ->
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                    up.consume()
                     // What is on screen right now, including the player's zoom
-                    val tappedId = findTappedTileId(offset.x, offset.y, latestTiles, liveTransform())
-                    if (tappedId != null) {
-                        latestOnTileClick(tappedId)
+                    val transform = liveTransform()
+                    val tiles = latestTiles
+                    val upTile = findTappedTileId(up.position.x, up.position.y, tiles, transform)
+                    val downTile = findTappedTileId(down.position.x, down.position.y, tiles, transform)
+                    // Allow a thumb to roll slightly on a tile, while ignoring long drags across
+                    // the unzoomed board that end up over a different tile
+                    val maxTapDrift = max(viewConfiguration.touchSlop * 2f, transform.tileWidth * 0.5f)
+                    val draggedFar = (up.position - down.position).getDistance() > maxTapDrift
+                    if (upTile != null && (!draggedFar || upTile == downTile)) {
+                        latestOnTileClick(upTile)
                     }
                 }
             }
@@ -1266,4 +1287,63 @@ private fun findTappedTileId(
         }
     }
     return null
+}
+
+/**
+ * Pinch-to-zoom and pan detector for the board. Unlike `detectTransformGestures`, single-finger
+ * drags are ignored (not consumed) when [canSingleFingerPan] is false, so slightly rolling taps
+ * at 1x zoom are not silently cancelled.
+ */
+private suspend fun PointerInputScope.detectBoardTransformGestures(
+    canSingleFingerPan: () -> Boolean,
+    onGesture: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
+) {
+    awaitEachGesture {
+        var zoom = 1f
+        var pan = Offset.Zero
+        var pastTouchSlop = false
+        val touchSlop = viewConfiguration.touchSlop
+
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            val canceled = event.changes.any { it.isConsumed }
+            if (!canceled) {
+                val pressedCount = event.changes.count { it.pressed }
+                val canTransform = (pressedCount >= 2) || canSingleFingerPan()
+                if (!pastTouchSlop && !canTransform) {
+                    zoom = 1f
+                    pan = Offset.Zero
+                } else {
+                    val zoomChange = event.calculateZoom()
+                    val panChange = event.calculatePan()
+
+                    if (!pastTouchSlop) {
+                        zoom *= zoomChange
+                        pan += panChange
+
+                        val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                        val zoomMotion = abs(1f - zoom) * centroidSize
+                        val panMotion = pan.getDistance()
+
+                        if ((zoomMotion > touchSlop) || (panMotion > touchSlop)) {
+                            pastTouchSlop = true
+                        }
+                    }
+
+                    if (pastTouchSlop) {
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        if ((zoomChange != 1f) || (panChange != Offset.Zero)) {
+                            onGesture(centroid, panChange, zoomChange)
+                        }
+                        event.changes.forEach { change ->
+                            if (change.positionChanged()) {
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            }
+        } while (!canceled && event.changes.any { it.pressed })
+    }
 }

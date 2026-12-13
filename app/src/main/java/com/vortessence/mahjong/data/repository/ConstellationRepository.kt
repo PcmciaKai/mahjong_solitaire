@@ -1,5 +1,7 @@
 package com.vortessence.mahjong.data.repository
 
+import com.vortessence.mahjong.R
+import com.vortessence.mahjong.data.model.Chapter
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.Tile
@@ -16,19 +18,62 @@ object ConstellationRepository {
     val tutorialConstellation: Constellation by lazy { createTutorial() }
 
     /**
+     * Chapters of vertical, phone-optimized constellations for smartphones.
+     */
+    val phoneChapters: List<Chapter> by lazy {
+        listOf(
+            Chapter(
+                number = 1,
+                titleRes = R.string.chapter_1_title,
+                subtitleRes = R.string.chapter_1_subtitle,
+                constellations = PortraitConstellations.chapter1,
+            ),
+            Chapter(
+                number = 2,
+                titleRes = R.string.chapter_2_title,
+                subtitleRes = R.string.chapter_2_subtitle,
+                constellations = PortraitConstellationsChapter2.chapter2,
+            ),
+        )
+    }
+
+    /**
+     * Chapters of classic wide constellations for tablets and Constellation Select.
+     */
+    val tabletChapters: List<Chapter> by lazy {
+        listOf(
+            Chapter(
+                number = 1,
+                titleRes = R.string.chapter_1_title,
+                subtitleRes = R.string.chapter_1_subtitle,
+                constellations = ClassicConstellations.chapter1,
+            ),
+            Chapter(
+                number = 2,
+                titleRes = R.string.chapter_2_title,
+                subtitleRes = R.string.chapter_2_subtitle,
+                constellations = ClassicConstellationsChapter2.chapter2,
+            ),
+        )
+    }
+
+    fun getChapters(isTablet: Boolean = false): List<Chapter> =
+        if (isTablet) tabletChapters else phoneChapters
+
+    /**
      * Vertical, phone-optimized constellations designed specifically for smartphones.
      * These use the vertical screen space efficiently and prevent excessive zooming out.
      * They serve as the progressive levels in Levels mode.
      */
     val levelConstellations: List<Constellation> by lazy {
-        PortraitConstellations.chapter1
+        phoneChapters.flatMap { it.constellations }
     }
 
     /**
      * Classic layouts preserved for tablets and manual selection in Constellation Select mode.
      */
     val classicConstellations: List<Constellation> by lazy {
-        ClassicConstellations.chapter1
+        tabletChapters.flatMap { it.constellations }
     }
 
     /**

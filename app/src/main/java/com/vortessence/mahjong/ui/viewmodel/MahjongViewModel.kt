@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vortessence.mahjong.audio.AudioManager
 import com.vortessence.mahjong.audio.GameSounds
 import com.vortessence.mahjong.data.model.BoardTile
+import com.vortessence.mahjong.data.model.Chapter
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.DarkMode
@@ -71,6 +72,9 @@ class MahjongViewModel(
 
     val isTablet: Boolean
         get() = isTabletProvider()
+
+    val currentChapters: List<Chapter>
+        get() = ConstellationRepository.getChapters(isTablet)
 
     val currentLevelConstellations: List<Constellation>
         get() = ConstellationRepository.getLevelConstellations(isTablet)

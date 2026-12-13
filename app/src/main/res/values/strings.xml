@@ -120,6 +120,12 @@
     <!-- Level select -->
     <string name="levels_title">Levels</string>
     <string name="level_number">Level %1$d</string>
+    <string name="chapter_label">Chapter %1$d</string>
+    <string name="chapter_progress">%1$d / %2$d</string>
+    <string name="chapter_1_title">Foundations</string>
+    <string name="chapter_1_subtitle">Twelve classic silhouettes from gentle warm-ups to your first grand spire.</string>
+    <string name="chapter_2_title">Mastery</string>
+    <string name="chapter_2_subtitle">Twelve deeper temples, vessels, and layered citadels for seasoned players.</string>
 
     <!-- Constellation select -->
     <string name="constellations_title">Constellations</string>

@@ -121,7 +121,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                         LevelSelectScreen(
                             stats = stats,
                             isTablet = viewModel.isTablet,
-                            levels = viewModel.currentLevelConstellations,
+                            chapters = viewModel.currentChapters,
                             onLevelSelected = { level -> viewModel.startLevel(level) },
                             onBack = goToMainMenu,
                         )

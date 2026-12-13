@@ -241,8 +241,8 @@ class MahjongEngineTest {
 
     @Test
     fun testLevelConstellationsArePortraitOrientedForSmartphones() {
-        assertEquals("Should have 12 progressive levels", 12, ConstellationRepository.levelConstellations.size)
-        assertEquals("Total levels count should match", 12, ConstellationRepository.totalLevels)
+        assertEquals("Should have 24 progressive levels across two chapters", 24, ConstellationRepository.levelConstellations.size)
+        assertEquals("Total levels count should match", 24, ConstellationRepository.totalLevels)
 
         for (constellation in ConstellationRepository.levelConstellations) {
             assertTrue("Level constellation ${constellation.name} must be marked portrait-optimized", constellation.isPortraitOptimized)
@@ -281,7 +281,7 @@ class MahjongEngineTest {
 
     @Test
     fun testClassicWideConstellationsArePreservedForManualSelection() {
-        assertEquals(12, ConstellationRepository.classicConstellations.size)
+        assertEquals(24, ConstellationRepository.classicConstellations.size)
 
         val preservedIds = listOf(
             "mini_turtle", "cross", "diamond", "pyramid", "heart", "crab",
@@ -433,8 +433,8 @@ class MahjongEngineTest {
         val tabletLevels = ConstellationRepository.getLevelConstellations(isTablet = true)
         val phoneLevels = ConstellationRepository.getLevelConstellations(isTablet = false)
 
-        assertEquals(12, tabletLevels.size)
-        assertEquals(12, phoneLevels.size)
+        assertEquals(24, tabletLevels.size)
+        assertEquals(24, phoneLevels.size)
 
         for (constellation in tabletLevels) {
             assertFalse(

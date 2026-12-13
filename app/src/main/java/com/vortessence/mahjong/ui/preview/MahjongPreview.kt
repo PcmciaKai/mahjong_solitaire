@@ -252,3 +252,70 @@ fun BoardPreview() {
         }
     }
 }
+
+@Preview(name = "Chapter II Unlocked (Light)", widthDp = 390, heightDp = 844)
+@Composable
+fun LevelSelectChaptersPreview() {
+    val chapter1Ids = ConstellationRepository.phoneChapters.first().constellations.map { it.id }.toSet()
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        highestLevelReached = 13,
+        completedConstellations = chapter1Ids,
+        bestTimes = chapter1Ids.associateWith { 145L },
+    )
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.LevelSelectScreen(
+            stats = stats,
+            isTablet = false,
+            onLevelSelected = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Chapter II Dark", widthDp = 390, heightDp = 844)
+@Composable
+fun LevelSelectChaptersDarkPreview() {
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        highestLevelReached = 5,
+        completedConstellations = setOf("jade_pillar", "bamboo_spire", "dragon_saber", "celestial_lantern"),
+        bestTimes = mapOf("jade_pillar" to 92L, "bamboo_spire" to 118L),
+    )
+    MahjongTheme(darkMode = DarkMode.DARK) {
+        com.vortessence.mahjong.ui.screens.LevelSelectScreen(
+            stats = stats,
+            isTablet = false,
+            onLevelSelected = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Chapter II Phone Board", widthDp = 390, heightDp = 844)
+@Composable
+fun Chapter2PhoneBoardPreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("emperor_citadel"))
+    MahjongTheme {
+        Box(modifier = Modifier.fillMaxSize()) {
+            MahjongBoard(
+                gameState = state,
+                settings = GameSettings(highlightFreeTiles = false),
+                onTileClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Chapter II Tablet Board", widthDp = 960, heightDp = 640)
+@Composable
+fun Chapter2TabletBoardPreview() {
+    val state = MahjongGameEngine.startNewGame(ConstellationRepository.getById("jade_tortoise"))
+    MahjongTheme {
+        Box(modifier = Modifier.fillMaxSize()) {
+            MahjongBoard(
+                gameState = state,
+                settings = GameSettings(highlightFreeTiles = false),
+                onTileClick = {},
+            )
+        }
+    }
+}

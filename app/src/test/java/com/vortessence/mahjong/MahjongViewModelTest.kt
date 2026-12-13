@@ -656,4 +656,36 @@ class MahjongViewModelTest {
         scheduler.runCurrent()
         assertEquals("Win sound must not play on the main menu", 0, sounds.wins)
     }
+
+    @Test
+    fun playNextLevelCrossesFromChapter1IntoChapter2ForPhone() {
+        // Finishing Level 12 (pagoda_spire) advances to Level 13 (temple_bell)
+        continueFrom(oneMatchFromWinning("pagoda_spire", levelIndex = 12))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.advanceTimeBy(900)
+        scheduler.runCurrent()
+        assertTrue(viewModel.gameState.value!!.isWon)
+
+        viewModel.playNextLevel()
+        scheduler.runCurrent()
+        assertEquals(13, viewModel.currentLevelIndex.value)
+        assertEquals("temple_bell", viewModel.gameState.value!!.constellation.id)
+    }
+
+    @Test
+    fun playNextLevelCrossesFromChapter1IntoChapter2ForTablet() {
+        // Finishing tablet Level 12 (pagoda) advances to tablet Level 13 (moon_bridge), even on a phone VM
+        continueFrom(oneMatchFromWinning("pagoda", levelIndex = 12))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.advanceTimeBy(900)
+        scheduler.runCurrent()
+        assertTrue(viewModel.gameState.value!!.isWon)
+
+        viewModel.playNextLevel()
+        scheduler.runCurrent()
+        assertEquals(13, viewModel.currentLevelIndex.value)
+        assertEquals("moon_bridge", viewModel.gameState.value!!.constellation.id)
+    }
 }

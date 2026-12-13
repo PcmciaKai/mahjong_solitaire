@@ -100,6 +100,43 @@ class ConstellationValidationTest {
         assertEquals(14, ConstellationRepository.tutorialConstellation.tileCount)
     }
 
+    @Test
+    fun chaptersAreStructuredConsistentlyAcrossPhoneAndTablet() {
+        val phoneChapters = ConstellationRepository.getChapters(isTablet = false)
+        val tabletChapters = ConstellationRepository.getChapters(isTablet = true)
+
+        assertEquals(2, phoneChapters.size)
+        assertEquals(2, tabletChapters.size)
+
+        assertEquals(listOf(1, 2), phoneChapters.map { it.number })
+        assertEquals(listOf(1, 2), tabletChapters.map { it.number })
+
+        for (chapter in phoneChapters) {
+            assertEquals("Phone chapter ${chapter.number} should have 12 levels", 12, chapter.constellations.size)
+            assertTrue(
+                "Phone chapter ${chapter.number} difficulties should be non-decreasing",
+                chapter.constellations.zipWithNext().all { (a, b) -> a.difficulty.ordinal <= b.difficulty.ordinal },
+            )
+        }
+        for (chapter in tabletChapters) {
+            assertEquals("Tablet chapter ${chapter.number} should have 12 levels", 12, chapter.constellations.size)
+            assertTrue(
+                "Tablet chapter ${chapter.number} difficulties should be non-decreasing",
+                chapter.constellations.zipWithNext().all { (a, b) -> a.difficulty.ordinal <= b.difficulty.ordinal },
+            )
+        }
+
+        // Flattened chapter lists must match getLevelConstellations exactly
+        assertEquals(phoneChapters.flatMap { it.constellations }, ConstellationRepository.getLevelConstellations(isTablet = false))
+        assertEquals(tabletChapters.flatMap { it.constellations }, ConstellationRepository.getLevelConstellations(isTablet = true))
+
+        // Level 13 is the first level of Chapter 2 for each device class
+        assertEquals("temple_bell", ConstellationRepository.getLevel(13, isTablet = false).id)
+        assertEquals("moon_bridge", ConstellationRepository.getLevel(13, isTablet = true).id)
+        assertEquals("emperor_citadel", ConstellationRepository.getLevel(24, isTablet = false).id)
+        assertEquals("grand_sanctuary", ConstellationRepository.getLevel(24, isTablet = true).id)
+    }
+
     // =========================================================================
     // Geometry, Layering & Aspect Ratio Invariants
     // =========================================================================

@@ -130,9 +130,15 @@
     <!-- Constellation select -->
     <string name="constellations_title">Constellations</string>
     <string name="filter_all_difficulties">All Difficulties</string>
+    <string name="filter_uncompleted">Uncompleted</string>
     <string name="filter_all_layouts">All Layouts</string>
     <string name="filter_phone">Phone (tall)</string>
     <string name="filter_tablet">Classic / tablet (wide)</string>
+    <string name="constellations_empty_completed_title">All Caught Up</string>
+    <string name="constellations_empty_completed_message">You\'ve already completed every constellation matching these filters.</string>
+    <string name="constellations_empty_title">No Constellations Found</string>
+    <string name="constellations_empty_message">Try adjusting or clearing your filters to see more layouts.</string>
+    <string name="constellations_clear_filters">Clear Filters</string>
     <string name="layout_tutorial">Tutorial</string>
     <string name="layout_phone">Phone</string>
     <string name="layout_tablet">Tablet</string>

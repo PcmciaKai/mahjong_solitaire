@@ -319,3 +319,96 @@ fun Chapter2TabletBoardPreview() {
         }
     }
 }
+
+@Preview(name = "Constellation Catalog (Light)", widthDp = 390, heightDp = 844)
+@Composable
+fun ConstellationSelectLightPreview() {
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        completedConstellations = setOf("tutorial", "jade_pillar", "temple_bell", "mini_turtle"),
+        bestTimes = mapOf("jade_pillar" to 84L, "temple_bell" to 136L, "mini_turtle" to 112L),
+        assistedBestTimes = setOf("mini_turtle"),
+    )
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.ConstellationSelectScreen(
+            stats = stats,
+            onConstellationSelected = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Constellation Catalog (Dark)", widthDp = 390, heightDp = 844)
+@Composable
+fun ConstellationSelectDarkPreview() {
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        completedConstellations = setOf("jade_pillar", "dragon_saber", "classic_turtle"),
+        bestTimes = mapOf("jade_pillar" to 84L, "classic_turtle" to 312L),
+    )
+    MahjongTheme(darkMode = DarkMode.DARK) {
+        com.vortessence.mahjong.ui.screens.ConstellationSelectScreen(
+            stats = stats,
+            onConstellationSelected = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Constellation Catalog (Empty Uncompleted)", widthDp = 390, heightDp = 844)
+@Composable
+fun ConstellationSelectEmptyPreview() {
+    val allIds = ConstellationRepository.constellations.map { it.id }.toSet()
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        completedConstellations = allIds,
+    )
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.ConstellationSelectScreen(
+            stats = stats,
+            onConstellationSelected = {},
+            onBack = {},
+            initialOnlyUncompleted = true,
+        )
+    }
+}
+
+@Preview(name = "Thumbnails Showcase", widthDp = 360, heightDp = 500)
+@Composable
+fun ConstellationThumbnailGridPreview() {
+    val sampleIds = listOf(
+        "tutorial", "jade_pillar", "pagoda",
+        "twin_pagodas", "emperor_citadel", "classic_turtle",
+        "dragon", "jade_tortoise", "grand_sanctuary",
+    )
+    Column {
+        ThumbnailRowShowcase(darkMode = DarkMode.LIGHT, ids = sampleIds)
+        ThumbnailRowShowcase(darkMode = DarkMode.DARK, ids = sampleIds)
+    }
+}
+
+@Composable
+private fun ThumbnailRowShowcase(darkMode: DarkMode, ids: List<String>) {
+    MahjongTheme(darkMode = darkMode) {
+        androidx.compose.material3.Surface(
+            color = com.vortessence.mahjong.ui.components.groupItemContainerColor(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                ids.chunked(3).forEachIndexed { rowIdx, rowIds ->
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                    ) {
+                        rowIds.forEachIndexed { colIdx, id ->
+                            val c = ConstellationRepository.getById(id)
+                            com.vortessence.mahjong.ui.components.ConstellationThumbnail(
+                                constellation = c,
+                                isCompleted = (rowIdx + colIdx) % 3 == 0,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

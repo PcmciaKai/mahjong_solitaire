@@ -7,20 +7,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -29,6 +36,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -46,7 +54,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,35 +63,63 @@ import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
+import com.vortessence.mahjong.ui.components.ConstellationThumbnail
 import com.vortessence.mahjong.ui.components.MahjongTopBar
 import com.vortessence.mahjong.ui.components.MaxListWidth
 import com.vortessence.mahjong.ui.components.groupItemColors
+import com.vortessence.mahjong.ui.components.groupItemContainerColor
 import com.vortessence.mahjong.ui.components.groupItemShapes
+import com.vortessence.mahjong.ui.theme.TomorrowMedium
 
 /**
- * Every constellation, in groups by difficulty, with filters for difficulty and for the shape of
- * screen it was made for. The filters scroll with the list, so the title can collapse.
+ * Filters [constellations] by optional [difficultyFilter], [layoutFilter] (`true` for portrait
+ * phone layouts, `false` for classic/tablet layouts), and [onlyUncompleted], then groups the
+ * matches by [Difficulty] while keeping catalogue order within each group.
+ */
+internal fun filterConstellations(
+    constellations: List<Constellation>,
+    difficultyFilter: Difficulty?,
+    layoutFilter: Boolean?,
+    onlyUncompleted: Boolean,
+    completedIds: Set<String>,
+): List<List<Constellation>> =
+    constellations
+        .filter { constellation ->
+            val isTutorial = constellation.id == ConstellationRepository.TUTORIAL_ID
+            (difficultyFilter == null || constellation.difficulty == difficultyFilter) &&
+                (isTutorial || layoutFilter == null || constellation.isPortraitOptimized == layoutFilter) &&
+                (!onlyUncompleted || constellation.id !in completedIds)
+        }
+        .sortedBy { it.difficulty.ordinal }
+        .runsBy { it.difficulty }
+
+/**
+ * Every constellation, in groups by difficulty, with filters for difficulty, completion status,
+ * and the shape of screen it was made for. The filters scroll with the list, so the title can
+ * collapse.
  */
 @Composable
 fun ConstellationSelectScreen(
     stats: GameStats,
     onConstellationSelected: (Constellation) -> Unit,
     onBack: () -> Unit,
+    initialDifficultyFilter: Difficulty? = null,
+    initialLayoutFilter: Boolean? = null,
+    initialOnlyUncompleted: Boolean = false,
 ) {
-    var difficultyFilter by rememberSaveable { mutableStateOf<Difficulty?>(null) }
+    var difficultyFilter by rememberSaveable { mutableStateOf(initialDifficultyFilter) }
     // true: made for phones (portrait), false: for tablets and the classic wide layout
-    var layoutFilter by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var layoutFilter by rememberSaveable { mutableStateOf(initialLayoutFilter) }
+    var onlyUncompleted by rememberSaveable { mutableStateOf(initialOnlyUncompleted) }
 
-    val groups = remember(difficultyFilter, layoutFilter) {
-        ConstellationRepository.constellations
-            .filter { constellation ->
-                val isTutorial = constellation.id == ConstellationRepository.TUTORIAL_ID
-                (difficultyFilter == null || constellation.difficulty == difficultyFilter) &&
-                    (isTutorial || layoutFilter == null || constellation.isPortraitOptimized == layoutFilter)
-            }
-            // Grouped by difficulty, keeping the order of the catalogue within each group
-            .sortedBy { it.difficulty.ordinal }
-            .runsBy { it.difficulty }
+    val groups = remember(difficultyFilter, layoutFilter, onlyUncompleted, stats.completedConstellations) {
+        filterConstellations(
+            constellations = ConstellationRepository.constellations,
+            difficultyFilter = difficultyFilter,
+            layoutFilter = layoutFilter,
+            onlyUncompleted = onlyUncompleted,
+            completedIds = stats.completedConstellations,
+        )
     }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -115,25 +151,41 @@ fun ConstellationSelectScreen(
                     Filters(
                         difficulty = difficultyFilter,
                         layout = layoutFilter,
+                        onlyUncompleted = onlyUncompleted,
                         onDifficultyChange = { difficultyFilter = it },
                         onLayoutChange = { layoutFilter = it },
+                        onOnlyUncompletedChange = { onlyUncompleted = it },
                     )
                 }
-                groups.forEach { group ->
-                    val difficulty = group.first().difficulty
-                    difficultyHeader(key = "header-${difficulty.name}", difficulty = difficulty)
-                    itemsIndexed(group, key = { _, constellation -> constellation.id }) { index, constellation ->
-                        ConstellationRow(
-                            constellation = constellation,
-                            isCompleted = constellation.id in stats.completedConstellations,
-                            // The tutorial is untimed
-                            bestTime = stats.bestTimes[constellation.id]
-                                .takeIf { constellation.id != ConstellationRepository.TUTORIAL_ID },
-                            isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
-                            index = index,
-                            count = group.size,
-                            onClick = { onConstellationSelected(constellation) },
+                if (groups.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyConstellationsCard(
+                            onlyUncompleted = onlyUncompleted,
+                            onClearFilters = {
+                                difficultyFilter = null
+                                layoutFilter = null
+                                onlyUncompleted = false
+                            },
+                            modifier = Modifier.padding(top = 20.dp),
                         )
+                    }
+                } else {
+                    groups.forEach { group ->
+                        val difficulty = group.first().difficulty
+                        difficultyHeader(key = "header-${difficulty.name}", difficulty = difficulty)
+                        itemsIndexed(group, key = { _, constellation -> constellation.id }) { index, constellation ->
+                            ConstellationRow(
+                                constellation = constellation,
+                                isCompleted = constellation.id in stats.completedConstellations,
+                                // The tutorial is untimed
+                                bestTime = stats.bestTimes[constellation.id]
+                                    .takeIf { constellation.id != ConstellationRepository.TUTORIAL_ID },
+                                isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
+                                index = index,
+                                count = group.size,
+                                onClick = { onConstellationSelected(constellation) },
+                            )
+                        }
                     }
                 }
             }
@@ -143,14 +195,17 @@ fun ConstellationSelectScreen(
 
 /**
  * Two rows of filter chips. A selected chip is tapped again to clear it; "All" clears too, and is
- * shown selected while nothing is filtered.
+ * shown selected while nothing is filtered. The "Uncompleted" toggle is independent of both the
+ * difficulty and layout groups.
  */
 @Composable
 private fun Filters(
     difficulty: Difficulty?,
     layout: Boolean?,
+    onlyUncompleted: Boolean,
     onDifficultyChange: (Difficulty?) -> Unit,
     onLayoutChange: (Boolean?) -> Unit,
+    onOnlyUncompletedChange: (Boolean) -> Unit,
 ) {
     Column(modifier = Modifier.padding(top = 4.dp)) {
         ChipRow {
@@ -168,6 +223,19 @@ private fun Filters(
             }
         }
         ChipRow {
+            FilterOption(
+                label = stringResource(R.string.filter_uncompleted),
+                icon = Icons.Rounded.RadioButtonUnchecked,
+                selected = onlyUncompleted,
+                onClick = { onOnlyUncompletedChange(!onlyUncompleted) },
+            )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .width(1.dp)
+                    .height(20.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
             FilterOption(
                 label = stringResource(R.string.filter_all_layouts),
                 selected = layout == null,
@@ -196,6 +264,7 @@ private fun Filters(
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) {
     Row(
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .bleedHorizontally(ListMargin)
@@ -250,6 +319,70 @@ private fun FilterOption(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EmptyConstellationsCard(
+    onlyUncompleted: Boolean,
+    onClearFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = groupItemContainerColor(),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(
+                        color = colors.primary.copy(alpha = 0.14f),
+                        shape = MaterialShapes.Cookie9Sided.toShape(),
+                    ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DoneAll,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(
+                    if (onlyUncompleted) R.string.constellations_empty_completed_title
+                    else R.string.constellations_empty_title,
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = TomorrowMedium,
+                color = colors.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    if (onlyUncompleted) R.string.constellations_empty_completed_message
+                    else R.string.constellations_empty_message,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            FilledTonalButton(onClick = onClearFilters) {
+                Text(stringResource(R.string.constellations_clear_filters))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConstellationRow(
     constellation: Constellation,
@@ -266,7 +399,12 @@ private fun ConstellationRow(
         shapes = groupItemShapes(index = index, count = count),
         colors = groupItemColors(),
         verticalAlignment = Alignment.CenterVertically,
-        leadingContent = { ConstellationBadge(constellation = constellation, isCompleted = isCompleted) },
+        leadingContent = {
+            ConstellationThumbnail(
+                constellation = constellation,
+                isCompleted = isCompleted,
+            )
+        },
         overlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -304,36 +442,4 @@ private fun layoutLabelRes(constellation: Constellation): Int = when {
     constellation.id == ConstellationRepository.TUTORIAL_ID -> R.string.layout_tutorial
     constellation.isPortraitOptimized -> R.string.layout_phone
     else -> R.string.layout_tablet
-}
-
-/** The first letter of the name, or a tick on a scalloped Expressive shape once solved. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ConstellationBadge(constellation: Constellation, isCompleted: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(44.dp)
-            .background(
-                color = colors.primary.copy(alpha = 0.14f),
-                shape = if (isCompleted) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
-            ),
-    ) {
-        if (isCompleted) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.completed),
-                tint = colors.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        } else {
-            Text(
-                text = constellation.name.first().toString(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.primary,
-            )
-        }
-    }
 }

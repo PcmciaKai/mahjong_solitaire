@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.vortessence.mahjong.data.model.AnimationSpeed
+import com.vortessence.mahjong.data.model.DailyCompletion
+import com.vortessence.mahjong.data.model.DailyStats
 import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameStats
@@ -19,6 +21,7 @@ import com.vortessence.mahjong.data.model.SavedGameState
 import com.vortessence.mahjong.data.model.TableSurface
 import com.vortessence.mahjong.data.model.TileSet
 import com.vortessence.mahjong.data.model.isBetterTime
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -37,6 +40,7 @@ data class GameResult(
     val isAssisted: Boolean,
     // The tutorial is not counted in games played/completed and has no best time
     val isTutorial: Boolean,
+    val movesCount: Int = 0,
 )
 
 /**
@@ -84,6 +88,8 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val COMPLETED_CONSTELLATIONS = stringSetPreferencesKey("completed_constellations")
         // format: "id1:120,id2:85:a" where a trailing ":a" marks a time set with assists
         val BEST_TIMES = stringPreferencesKey("best_times")
+        // format: "2026-12-13:142:48,2026-12-12:195:52:a"
+        val DAILY_COMPLETIONS = stringPreferencesKey("daily_completions")
         val SAVED_GAME = stringPreferencesKey("saved_game")
         val TABLE_SURFACE = stringPreferencesKey("table_surface")
     }
@@ -171,6 +177,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         val highestTablet = prefs[Keys.HIGHEST_LEVEL_TABLET] ?: highest
         val completedSet = prefs[Keys.COMPLETED_CONSTELLATIONS] ?: emptySet()
         val bestTimes = parseBestTimes(prefs[Keys.BEST_TIMES] ?: "")
+        val dailyCompletions = DailyStats.parse(prefs[Keys.DAILY_COMPLETIONS] ?: "")
 
         GameStats(
             gamesPlayed = played,
@@ -180,6 +187,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
             bestTimes = bestTimes.mapValues { it.value.seconds },
             assistedBestTimes = bestTimes.filterValues { it.isAssisted }.keys,
             completedConstellations = completedSet,
+            dailyStats = DailyStats(dailyCompletions),
         )
     }
 
@@ -236,26 +244,40 @@ class PreferencesRepository(private val context: Context) : GameRepository {
                 }
             }
 
-            // Completed set
-            val completedSet = (prefs[Keys.COMPLETED_CONSTELLATIONS] ?: emptySet()).toMutableSet()
-            completedSet.add(result.constellationId)
-            prefs[Keys.COMPLETED_CONSTELLATIONS] = completedSet
-
-            // Best times: an unassisted time always beats an assisted one
-            if (!result.isTutorial) {
-                val bestTimes = parseBestTimes(prefs[Keys.BEST_TIMES] ?: "")
-                val new = BestTime(result.timeSeconds, result.isAssisted)
-                val existing = bestTimes[result.constellationId]
-                val isBetter = isBetterTime(
-                    seconds = new.seconds,
-                    isAssisted = new.isAssisted,
-                    bestSeconds = existing?.seconds,
-                    bestIsAssisted = existing?.isAssisted ?: false,
+            val dailyDate = DailyChallengeGenerator.parseDailyDate(result.constellationId)
+            if (dailyDate != null) {
+                val existing = DailyStats(DailyStats.parse(prefs[Keys.DAILY_COMPLETIONS] ?: ""))
+                val updated = existing.record(
+                    DailyCompletion(
+                        date = dailyDate,
+                        timeSeconds = result.timeSeconds,
+                        movesCount = result.movesCount,
+                        isAssisted = result.isAssisted,
+                    ),
                 )
-                if (isBetter) {
-                    bestTimes[result.constellationId] = new
+                prefs[Keys.DAILY_COMPLETIONS] = DailyStats.format(updated.completions)
+            } else {
+                // Completed set (catalog constellations only)
+                val completedSet = (prefs[Keys.COMPLETED_CONSTELLATIONS] ?: emptySet()).toMutableSet()
+                completedSet.add(result.constellationId)
+                prefs[Keys.COMPLETED_CONSTELLATIONS] = completedSet
+
+                // Best times: an unassisted time always beats an assisted one
+                if (!result.isTutorial) {
+                    val bestTimes = parseBestTimes(prefs[Keys.BEST_TIMES] ?: "")
+                    val new = BestTime(result.timeSeconds, result.isAssisted)
+                    val existing = bestTimes[result.constellationId]
+                    val isBetter = isBetterTime(
+                        seconds = new.seconds,
+                        isAssisted = new.isAssisted,
+                        bestSeconds = existing?.seconds,
+                        bestIsAssisted = existing?.isAssisted ?: false,
+                    )
+                    if (isBetter) {
+                        bestTimes[result.constellationId] = new
+                    }
+                    prefs[Keys.BEST_TIMES] = formatBestTimes(bestTimes)
                 }
-                prefs[Keys.BEST_TIMES] = formatBestTimes(bestTimes)
             }
         }
     }

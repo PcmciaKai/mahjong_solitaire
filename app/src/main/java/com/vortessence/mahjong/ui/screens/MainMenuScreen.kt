@@ -27,7 +27,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -55,6 +57,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -70,11 +74,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.ContinueInfo
+import com.vortessence.mahjong.data.model.DailyChallengeInfo
+import com.vortessence.mahjong.data.model.DailyCompletion
 import com.vortessence.mahjong.data.model.DarkMode
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
+import com.vortessence.mahjong.ui.components.ConstellationThumbnail
+import com.vortessence.mahjong.ui.components.formatDailyDate
+import com.vortessence.mahjong.ui.components.formatTime
+import com.vortessence.mahjong.ui.components.groupItemContainerColor
 import com.vortessence.mahjong.ui.components.tileset.MahjongTiles
 import com.vortessence.mahjong.ui.components.tileset.`03RedDragon`
 import com.vortessence.mahjong.ui.theme.MahjongTheme
 import com.vortessence.mahjong.ui.theme.TomorrowBold
+import java.time.LocalDate
 
 private val ActionSpacing = 12.dp
 private val CompactActionSpacing = 8.dp
@@ -100,7 +112,9 @@ private const val POSTER_CURVE = 0.09f
 @Composable
 fun MainMenuScreen(
     continueInfo: ContinueInfo? = null,
+    dailyInfo: DailyChallengeInfo? = null,
     onContinue: () -> Unit = {},
+    onDailyChallenge: () -> Unit = {},
     onPlayLevels: () -> Unit,
     onChooseConstellation: () -> Unit,
     onStats: () -> Unit,
@@ -117,8 +131,10 @@ fun MainMenuScreen(
         val actions = @Composable {
             MenuActions(
                 continueInfo = continueInfo,
+                dailyInfo = dailyInfo,
                 compact = compact,
                 onContinue = onContinue,
+                onDailyChallenge = onDailyChallenge,
                 onPlayLevels = onPlayLevels,
                 onChooseConstellation = onChooseConstellation,
                 onStats = onStats,
@@ -144,8 +160,16 @@ fun MainMenuScreen(
                 )
             }
         } else {
-            // The poster across the top; on small phones it gives up some height to the actions
-            val posterHeight = (maxHeight * if (compact) 0.42f else 0.46f).coerceIn(220.dp, 480.dp)
+            // The poster across the top; give extra room to the actions when both Continue and
+            // Daily Challenge cards are shown, or on compact screens
+            val hasBothCards = continueInfo != null && dailyInfo != null
+            val posterFraction = when {
+                compact && hasBothCards -> 0.32f
+                compact -> 0.38f
+                hasBothCards -> 0.38f
+                else -> 0.44f
+            }
+            val posterHeight = (maxHeight * posterFraction).coerceIn(196.dp, 460.dp)
             Column(modifier = Modifier.fillMaxSize()) {
                 Poster(
                     edge = PosterEdge.Bottom,
@@ -315,8 +339,10 @@ private fun MenuTitle(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun MenuActions(
     continueInfo: ContinueInfo?,
+    dailyInfo: DailyChallengeInfo?,
     compact: Boolean,
     onContinue: () -> Unit,
+    onDailyChallenge: () -> Unit,
     onPlayLevels: () -> Unit,
     onChooseConstellation: () -> Unit,
     onStats: () -> Unit,
@@ -354,6 +380,15 @@ private fun MenuActions(
             )
         }
 
+        if (dailyInfo != null) {
+            DailyChallengeCard(
+                info = dailyInfo,
+                inProgressRemaining = continueInfo?.takeIf { it.dailyDate == dailyInfo.date }?.remainingTiles,
+                compact = compact,
+                onClick = onDailyChallenge,
+            )
+        }
+
         MenuOutlinedButton(
             text = stringResource(R.string.menu_choose_constellation),
             onClick = onChooseConstellation,
@@ -375,6 +410,120 @@ private fun MenuActions(
                 onClick = onSettings,
                 height = height,
                 modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Today's procedurally generated daily board, with its silhouette, date, status, and streak. */
+@Composable
+private fun DailyChallengeCard(
+    info: DailyChallengeInfo,
+    inProgressRemaining: Int?,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val subtitle = when {
+        inProgressRemaining != null -> stringResource(
+            R.string.menu_daily_in_progress,
+            pluralStringResource(R.plurals.tiles_remaining, inProgressRemaining, inProgressRemaining),
+        )
+        info.completion != null -> stringResource(
+            R.string.menu_daily_completed,
+            formatTime(info.completion.timeSeconds),
+        )
+        else -> stringResource(
+            R.string.details_separator,
+            stringResource(info.constellation.difficulty.labelRes),
+            pluralStringResource(R.plurals.tile_count, info.constellation.tileCount, info.constellation.tileCount),
+        )
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = groupItemContainerColor(),
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                start = 14.dp,
+                end = 16.dp,
+                top = if (compact) 10.dp else 12.dp,
+                bottom = if (compact) 10.dp else 12.dp,
+            ),
+        ) {
+            ConstellationThumbnail(
+                constellation = info.constellation,
+                isCompleted = info.isCompleted,
+                size = if (compact) 46.dp else 52.dp,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.menu_daily_header, formatDailyDate(info.date)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (info.currentStreak > 0) {
+                        val streakDescription = pluralStringResource(
+                            R.plurals.daily_streak_days,
+                            info.currentStreak,
+                            info.currentStreak,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .background(colors.primaryContainer, CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .clearAndSetSemantics { contentDescription = streakDescription },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = info.currentStreak.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = info.constellation.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
             )
         }
     }
@@ -445,7 +594,9 @@ private fun ContinueCard(info: ContinueInfo, compact: Boolean, onClick: () -> Un
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.menu_continue),
+                    text = info.dailyDate?.let {
+                        stringResource(R.string.menu_continue_daily, formatDailyDate(it))
+                    } ?: stringResource(R.string.menu_continue),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                 )
@@ -550,12 +701,32 @@ private val PreviewContinueInfo = ContinueInfo(
     totalTiles = 80,
 )
 
+private val PreviewDailyDate = LocalDate.of(2026, 12, 13)
+
+private val PreviewDailyInfo = DailyChallengeInfo(
+    date = PreviewDailyDate,
+    constellation = DailyChallengeGenerator.generateConstellation(PreviewDailyDate),
+    completion = null,
+    currentStreak = 4,
+)
+
+private val PreviewDailyCompletedInfo = PreviewDailyInfo.copy(
+    completion = DailyCompletion(
+        date = PreviewDailyDate,
+        timeSeconds = 195L,
+        movesCount = 50,
+        isAssisted = false,
+    ),
+    currentStreak = 5,
+)
+
 @Preview(widthDp = 412, heightDp = 915)
 @Composable
 fun MainMenuPreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
         MainMenuScreen(
             continueInfo = null,
+            dailyInfo = PreviewDailyInfo,
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
@@ -570,6 +741,7 @@ fun MainMenuWithContinuePreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
         MainMenuScreen(
             continueInfo = PreviewContinueInfo,
+            dailyInfo = PreviewDailyCompletedInfo,
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
@@ -584,6 +756,7 @@ fun MainMenuDarkPreview() {
     MahjongTheme(darkMode = DarkMode.DARK) {
         MainMenuScreen(
             continueInfo = PreviewContinueInfo,
+            dailyInfo = PreviewDailyInfo,
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
@@ -598,6 +771,7 @@ fun MainMenuSmallPhonePreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
         MainMenuScreen(
             continueInfo = PreviewContinueInfo,
+            dailyInfo = PreviewDailyInfo,
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},
@@ -612,6 +786,7 @@ fun MainMenuLandscapePreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
         MainMenuScreen(
             continueInfo = PreviewContinueInfo,
+            dailyInfo = PreviewDailyInfo,
             onPlayLevels = {},
             onChooseConstellation = {},
             onStats = {},

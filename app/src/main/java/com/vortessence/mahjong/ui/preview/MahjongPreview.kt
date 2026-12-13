@@ -412,3 +412,140 @@ private fun ThumbnailRowShowcase(darkMode: DarkMode, ids: List<String>) {
         }
     }
 }
+
+@Preview(name = "Daily Board (Phone)", widthDp = 390, heightDp = 844)
+@Preview(name = "Daily Board (Tablet)", widthDp = 960, heightDp = 640)
+@Composable
+fun DailyChallengeBoardPreview() {
+    val state = com.vortessence.mahjong.engine.DailyChallengeGenerator.startDailyGame(
+        java.time.LocalDate.of(2026, 12, 13),
+    )
+    MahjongTheme {
+        Box(modifier = Modifier.fillMaxSize()) {
+            MahjongBoard(
+                gameState = state,
+                settings = GameSettings(highlightFreeTiles = false),
+                onTileClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Daily Challenge 6-Day Archetypes", widthDp = 360, heightDp = 240)
+@Composable
+fun DailyChallengeArchetypesPreview() {
+    val start = java.time.LocalDate.of(2026, 12, 13)
+    val constellations = (0 until 6).map { offset ->
+        com.vortessence.mahjong.engine.DailyChallengeGenerator.generateConstellation(start.plusDays(offset.toLong()))
+    }
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        androidx.compose.material3.Surface(
+            color = com.vortessence.mahjong.ui.components.groupItemContainerColor(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                constellations.chunked(3).forEach { row ->
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                    ) {
+                        row.forEach { c ->
+                            com.vortessence.mahjong.ui.components.ConstellationThumbnail(
+                                constellation = c,
+                                size = 76.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Stats Daily (Light 360dp)", widthDp = 360, heightDp = 800)
+@Composable
+fun StatsScreenDailyPreview() {
+    val today = java.time.LocalDate.of(2026, 12, 13)
+    val dailyCompletions = mapOf(
+        today to com.vortessence.mahjong.data.model.DailyCompletion(today, 184L, 50, false),
+        today.minusDays(1) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(1), 212L, 48, false),
+        today.minusDays(2) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(2), 165L, 44, true),
+        today.minusDays(5) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(5), 240L, 46, false),
+        today.minusDays(6) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(6), 198L, 46, false),
+        today.minusDays(7) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(7), 204L, 44, false),
+        today.minusDays(8) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(8), 190L, 44, false),
+    )
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        gamesPlayed = 42,
+        gamesCompleted = 35,
+        highestLevelReached = 14,
+        bestTimes = mapOf("jade_pillar" to 84L, "celadon_hourglass" to 192L),
+        dailyStats = com.vortessence.mahjong.data.model.DailyStats(dailyCompletions),
+    )
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.StatsScreen(
+            stats = stats,
+            isTablet = false,
+            today = today,
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Stats Daily (Dark 360dp)", widthDp = 360, heightDp = 800)
+@Composable
+fun StatsScreenDailyDarkPreview() {
+    val today = java.time.LocalDate.of(2026, 12, 13)
+    val dailyCompletions = mapOf(
+        today to com.vortessence.mahjong.data.model.DailyCompletion(today, 184L, 50, false),
+        today.minusDays(1) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(1), 212L, 48, false),
+        today.minusDays(2) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(2), 165L, 44, true),
+    )
+    val stats = com.vortessence.mahjong.data.model.GameStats(
+        gamesPlayed = 18,
+        gamesCompleted = 15,
+        highestLevelReached = 8,
+        bestTimes = mapOf("jade_pillar" to 84L),
+        dailyStats = com.vortessence.mahjong.data.model.DailyStats(dailyCompletions),
+    )
+    MahjongTheme(darkMode = DarkMode.DARK) {
+        com.vortessence.mahjong.ui.screens.StatsScreen(
+            stats = stats,
+            isTablet = false,
+            today = today,
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Daily Challenge Won", widthDp = 412, heightDp = 915)
+@Composable
+fun GameWonDailyPreview() {
+    val date = java.time.LocalDate.of(2026, 12, 13)
+    val state = com.vortessence.mahjong.engine.DailyChallengeGenerator.startDailyGame(date)
+    val won = state.copy(
+        tiles = state.tiles.map { it.copy(isRemoved = true) },
+        movesCount = state.totalTilesCount / 2,
+        isWon = true,
+    )
+
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        GameScreen(
+            gameState = won,
+            winSummary = WinSummary(timeSeconds = 184L, previousBestSeconds = null, isNewBest = false),
+            levelIndex = null,
+            settings = GameSettings(animationSpeed = AnimationSpeed.OFF),
+            onBack = {},
+            onTileClick = {},
+            onHint = {},
+            onUndo = {},
+            onRestart = {},
+            onReshuffle = {},
+            onNextLevel = {},
+            onChooseConstellation = {},
+            onMainMenu = {},
+        )
+    }
+}

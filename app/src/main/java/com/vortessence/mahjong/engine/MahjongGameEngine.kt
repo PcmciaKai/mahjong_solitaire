@@ -6,6 +6,7 @@ import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.model.Move
 import com.vortessence.mahjong.data.model.Tile
 import com.vortessence.mahjong.data.model.TilePosition
+import kotlin.random.Random
 
 sealed class TileTapResult {
     data class Blocked(val tileId: Int) : TileTapResult()
@@ -32,8 +33,8 @@ object MahjongGameEngine {
     /**
      * Initializes a new game state with a solvable board layout.
      */
-    fun startNewGame(constellation: Constellation): GameState {
-        val boardTiles = BoardSolvabilityGenerator.generateSolvableBoard(constellation)
+    fun startNewGame(constellation: Constellation, random: Random = Random): GameState {
+        val boardTiles = BoardSolvabilityGenerator.generateSolvableBoard(constellation, random)
         val tilesWithFreedom = recalculateFreedom(boardTiles)
 
         return GameState(

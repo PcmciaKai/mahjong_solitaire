@@ -48,8 +48,10 @@ import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
 import com.vortessence.mahjong.engine.TutorialStep
 import com.vortessence.mahjong.ui.components.DeadEndMoveLabel
+import com.vortessence.mahjong.ui.components.formatDailyDate
 import com.vortessence.mahjong.ui.viewmodel.WayBackStatus
 import com.vortessence.mahjong.ui.components.GameIntroChip
 import com.vortessence.mahjong.ui.components.GameToolbar
@@ -122,6 +124,7 @@ fun GameScreen(
     }
 
     val hasNextLevel = (levelIndex != null) && (levelIndex < totalLevels)
+    val dailyDate = DailyChallengeGenerator.parseDailyDate(gameState.constellation.id)
     val showsStalemate = gameState.showsStalemate(settings.warnDeadEnds)
     val goingBack = wayBackStatus == WayBackStatus.GOING_BACK
     val deadEndTileIds = deadEndPair?.let { setOf(it.first, it.second) } ?: emptySet()
@@ -189,10 +192,18 @@ fun GameScreen(
 
             if (toolbarPosition != ToolbarPosition.NONE) {
                 GameIntroChip(
-                    title = if (levelIndex != null) {
-                        stringResource(R.string.level_subtitle, levelIndex, gameState.constellation.name)
-                    } else {
-                        gameState.constellation.name
+                    title = when {
+                        levelIndex != null -> stringResource(
+                            R.string.level_subtitle,
+                            levelIndex,
+                            gameState.constellation.name,
+                        )
+                        dailyDate != null -> stringResource(
+                            R.string.daily_game_subtitle,
+                            formatDailyDate(dailyDate),
+                            gameState.constellation.name,
+                        )
+                        else -> gameState.constellation.name
                     },
                     difficulty = stringResource(gameState.constellation.difficulty.labelRes),
                     gameKey = gameState.constellation.id,
@@ -316,7 +327,14 @@ fun GameScreen(
         AlertDialog(
             onDismissRequest = { showRestartConfirmation = false },
             title = { Text(stringResource(R.string.restart_confirm_title)) },
-            text = { Text(stringResource(R.string.restart_confirm_message)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (dailyDate != null) R.string.restart_confirm_message_daily
+                        else R.string.restart_confirm_message,
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

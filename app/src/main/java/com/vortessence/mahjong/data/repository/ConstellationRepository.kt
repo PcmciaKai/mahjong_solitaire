@@ -91,6 +91,9 @@ object ConstellationRepository {
         if (isTablet) tabletLevelConstellations else levelConstellations
 
     fun getById(id: String): Constellation {
+        com.vortessence.mahjong.engine.DailyChallengeGenerator.parseDailyDate(id)?.let { date ->
+            return com.vortessence.mahjong.engine.DailyChallengeGenerator.generateConstellation(date)
+        }
         return constellations.firstOrNull { it.id == id } ?: levelConstellations.first()
     }
 

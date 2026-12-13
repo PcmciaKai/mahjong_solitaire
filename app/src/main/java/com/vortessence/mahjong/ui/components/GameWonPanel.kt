@@ -54,9 +54,11 @@ import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameState
 import com.vortessence.mahjong.data.model.WinSummary
 import com.vortessence.mahjong.data.repository.ConstellationRepository
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
 import com.vortessence.mahjong.ui.theme.GoldAccent
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Dark text on the gold "new best time" badge, readable in both themes. */
 private val OnGold = Color(0xFF2B1A00)
@@ -82,8 +84,13 @@ fun GameWonPanel(
     modifier: Modifier = Modifier,
 ) {
     val isTutorial = gameState.constellation.id == ConstellationRepository.TUTORIAL_ID
+    val dailyDate = DailyChallengeGenerator.parseDailyDate(gameState.constellation.id)
     val title = stringResource(
-        if (isTutorial) R.string.won_tutorial_complete else R.string.won_constellation_complete
+        when {
+            isTutorial -> R.string.won_tutorial_complete
+            dailyDate != null -> R.string.won_daily_complete
+            else -> R.string.won_constellation_complete
+        }
     )
     val motion = MaterialTheme.motionScheme
     // Shown at once without animations, otherwise it grows in as the last pair disappears
@@ -108,7 +115,12 @@ fun GameWonPanel(
                     .semantics { paneTitle = title },
             ) {
                 val header = @Composable {
-                    WinHeader(gameState = gameState, title = title, levelIndex = levelIndex)
+                    WinHeader(
+                        gameState = gameState,
+                        title = title,
+                        levelIndex = levelIndex,
+                        dailyDate = dailyDate,
+                    )
                 }
                 val summary = @Composable {
                     WinSummaryBlock(gameState = gameState, winSummary = winSummary, isTutorial = isTutorial)
@@ -171,7 +183,12 @@ fun GameWonPanel(
 }
 
 @Composable
-private fun WinHeader(gameState: GameState, title: String, levelIndex: Int?) {
+private fun WinHeader(
+    gameState: GameState,
+    title: String,
+    levelIndex: Int?,
+    dailyDate: LocalDate?,
+) {
     Row(horizontalArrangement = Arrangement.Center) {
         repeat(gameState.constellation.difficulty.stars) {
             Icon(
@@ -190,10 +207,14 @@ private fun WinHeader(gameState: GameState, title: String, levelIndex: Int?) {
         textAlign = TextAlign.Center,
     )
     Text(
-        text = if (levelIndex != null) {
-            stringResource(R.string.level_subtitle, levelIndex, gameState.constellation.name)
-        } else {
-            gameState.constellation.name
+        text = when {
+            levelIndex != null -> stringResource(R.string.level_subtitle, levelIndex, gameState.constellation.name)
+            dailyDate != null -> stringResource(
+                R.string.daily_game_subtitle,
+                formatDailyDate(dailyDate),
+                gameState.constellation.name,
+            )
+            else -> gameState.constellation.name
         },
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,

@@ -1,5 +1,7 @@
 package com.vortessence.mahjong.data.model
 
+import java.time.LocalDate
+
 data class GameStats(
     val gamesPlayed: Int = 0,
     val gamesCompleted: Int = 0,
@@ -10,6 +12,7 @@ data class GameStats(
     // Constellation ids whose best time was set with hints, undos or reshuffles
     val assistedBestTimes: Set<String> = emptySet(),
     val completedConstellations: Set<String> = emptySet(),
+    val dailyStats: DailyStats = DailyStats(),
 ) {
     fun highestLevel(isTablet: Boolean): Int =
         if (isTablet) highestTabletLevelReached else highestLevelReached
@@ -25,6 +28,21 @@ data class GameStats(
                 isAssisted = isAssisted,
                 bestSeconds = previousBest,
                 bestIsAssisted = constellationId in assistedBestTimes,
+            ),
+        )
+    }
+
+    /** How a newly won Daily Challenge compares with any earlier completion for [date]. */
+    fun dailyWinSummary(date: LocalDate, timeSeconds: Long, isAssisted: Boolean): WinSummary {
+        val existing = dailyStats.completionFor(date)
+        return WinSummary(
+            timeSeconds = timeSeconds,
+            previousBestSeconds = existing?.timeSeconds,
+            isNewBest = existing != null && isBetterTime(
+                seconds = timeSeconds,
+                isAssisted = isAssisted,
+                bestSeconds = existing.timeSeconds,
+                bestIsAssisted = existing.isAssisted,
             ),
         )
     }

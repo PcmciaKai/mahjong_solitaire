@@ -4,6 +4,7 @@ import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 @Serializable
 data class SavedTile(
@@ -26,6 +27,7 @@ data class ContinueInfo(
     val constellationName: String,
     val remainingTiles: Int,
     val totalTiles: Int,
+    val dailyDate: LocalDate? = null,
 ) {
     /** Share of the tiles already cleared, from 0 to 1. */
     val progress: Float

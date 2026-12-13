@@ -11,6 +11,7 @@ import com.vortessence.mahjong.data.model.TileSuit
 import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.data.repository.GameRepository
 import com.vortessence.mahjong.data.repository.GameResult
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.ui.viewmodel.MahjongViewModel
 import com.vortessence.mahjong.ui.viewmodel.Screen
@@ -29,6 +30,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MahjongViewModelTest {
@@ -84,10 +86,12 @@ class MahjongViewModelTest {
     private lateinit var repository: FakeRepository
     private lateinit var sounds: FakeSounds
     private lateinit var viewModel: MahjongViewModel
+    private var fakeToday: LocalDate = LocalDate.of(2026, 12, 13)
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        fakeToday = LocalDate.of(2026, 12, 13)
         repository = FakeRepository()
         sounds = FakeSounds()
         viewModel = MahjongViewModel(
@@ -95,6 +99,7 @@ class MahjongViewModelTest {
             sounds = sounds,
             isTabletProvider = { false },
             computeDispatcher = dispatcher,
+            todayProvider = { fakeToday },
         )
         scheduler.runCurrent()
     }
@@ -687,5 +692,120 @@ class MahjongViewModelTest {
         scheduler.runCurrent()
         assertEquals(13, viewModel.currentLevelIndex.value)
         assertEquals("moon_bridge", viewModel.gameState.value!!.constellation.id)
+    }
+
+    @Test
+    fun startDailyChallengeDealsDeterministicBoardAndSameSeedRestart() {
+        val expected = DailyChallengeGenerator.startDailyGame(fakeToday)
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+
+        val dealt = viewModel.gameState.value!!
+        assertEquals(DailyChallengeGenerator.dailyId(fakeToday), dealt.constellation.id)
+        assertNull(viewModel.currentLevelIndex.value)
+        assertEquals(
+            expected.tiles.map { Triple(it.id, it.tile, it.position) },
+            dealt.tiles.map { Triple(it.id, it.tile, it.position) },
+        )
+        assertEquals(1, repository.gamesStarted)
+
+        // Make one move, then restart: must restore the exact same daily deal without counting another game
+        val pair = MahjongGameEngine.findAvailablePairs(dealt.tiles).first()
+        viewModel.onTileTapped(pair.first)
+        viewModel.onTileTapped(pair.second)
+        scheduler.runCurrent()
+        assertEquals(1, viewModel.gameState.value!!.movesCount)
+
+        viewModel.restartGame()
+        scheduler.runCurrent()
+        val restarted = viewModel.gameState.value!!
+        assertEquals(0, restarted.movesCount)
+        assertEquals(1, repository.gamesStarted)
+        assertEquals(
+            expected.tiles.map { Triple(it.id, it.tile, it.position) },
+            restarted.tiles.map { Triple(it.id, it.tile, it.position) },
+        )
+    }
+
+    @Test
+    fun startDailyChallengeResumesInProgressDailyWithoutResetting() {
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+        val pair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(pair.first)
+        viewModel.onTileTapped(pair.second)
+        scheduler.runCurrent()
+        val remainingAfterMove = viewModel.gameState.value!!.remainingTilesCount
+
+        viewModel.navigateTo(Screen.MainMenu)
+        assertEquals(fakeToday, viewModel.continueInfo.value?.dailyDate)
+        assertEquals(remainingAfterMove, viewModel.continueInfo.value?.remainingTiles)
+
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(remainingAfterMove, viewModel.gameState.value!!.remainingTilesCount)
+        assertEquals(1, repository.gamesStarted)
+    }
+
+    @Test
+    fun dailySaveResumeAcrossMidnightKeepsOriginalDateAndUpdatesMenuDate() {
+        val yesterday = LocalDate.of(2026, 12, 13)
+        val yesterdayId = DailyChallengeGenerator.dailyId(yesterday)
+        // Save a 1-move-from-winning state for yesterday
+        repository.savedGameFlow.value = oneMatchFromWinning(yesterdayId, levelIndex = null)
+        scheduler.runCurrent()
+
+        // Clock crosses midnight to Dec 14
+        val tomorrow = LocalDate.of(2026, 12, 14)
+        fakeToday = tomorrow
+        viewModel.onResume()
+        scheduler.runCurrent()
+
+        assertEquals(tomorrow, viewModel.today.value)
+        assertEquals(tomorrow, viewModel.dailyInfo.value.date)
+        assertEquals(yesterday, viewModel.continueInfo.value?.dailyDate)
+
+        // Continuing resumes yesterday's board and credits yesterday on win
+        viewModel.continueGame()
+        scheduler.runCurrent()
+        assertEquals(yesterdayId, viewModel.gameState.value!!.constellation.id)
+
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        val result = repository.wins.single()
+        assertEquals(yesterdayId, result.constellationId)
+        assertEquals(1, result.movesCount)
+        assertNull(result.levelIndex)
+        assertFalse(result.isTutorial)
+        assertNotNull(viewModel.winSummary.value)
+        assertFalse(viewModel.winSummary.value!!.isNewBest)
+    }
+
+    @Test
+    fun restartingYesterdayDailyAcrossMidnightUsesYesterdaySeed() {
+        val yesterday = LocalDate.of(2026, 12, 13)
+        val yesterdayId = DailyChallengeGenerator.dailyId(yesterday)
+        val expectedYesterday = DailyChallengeGenerator.startDailyGame(yesterday)
+
+        repository.savedGameFlow.value = oneMatchFromWinning(yesterdayId, levelIndex = null)
+        scheduler.runCurrent()
+
+        fakeToday = LocalDate.of(2026, 12, 14)
+        viewModel.onResume()
+        viewModel.continueGame()
+        scheduler.runCurrent()
+
+        viewModel.restartGame()
+        scheduler.runCurrent()
+
+        val restarted = viewModel.gameState.value!!
+        assertEquals(yesterdayId, restarted.constellation.id)
+        assertEquals(
+            expectedYesterday.tiles.map { Triple(it.id, it.tile, it.position) },
+            restarted.tiles.map { Triple(it.id, it.tile, it.position) },
+        )
     }
 }

@@ -36,6 +36,7 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.vortessence.mahjong.data.model.ContinueInfo
+import com.vortessence.mahjong.data.model.DailyChallengeInfo
 import com.vortessence.mahjong.ui.screens.ConstellationSelectScreen
 import com.vortessence.mahjong.ui.screens.GameScreen
 import com.vortessence.mahjong.ui.screens.LevelSelectScreen
@@ -59,6 +60,8 @@ fun MahjongApp(viewModel: MahjongViewModel) {
     val levelIndex by viewModel.currentLevelIndex.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
+    val dailyInfo by viewModel.dailyInfo.collectAsStateWithLifecycle()
     val continueInfo by viewModel.continueInfo.collectAsStateWithLifecycle()
     val tutorialStep by viewModel.tutorialStep.collectAsStateWithLifecycle()
     val winSummary by viewModel.winSummary.collectAsStateWithLifecycle()
@@ -92,7 +95,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
         ScreenSystemBars(screen = currentScreen)
         Box(modifier = Modifier.fillMaxSize()) {
             if (backGesture != null && currentScreen != Screen.MainMenu) {
-                MainMenu(viewModel = viewModel, continueInfo = continueInfo)
+                MainMenu(viewModel = viewModel, continueInfo = continueInfo, dailyInfo = dailyInfo)
                 // Lifts as the gesture goes on, so the menu comes forward
                 Box(
                     modifier = Modifier
@@ -115,7 +118,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                 modifier = Modifier.predictiveBack(backGesture),
             ) { screen ->
                 when (screen) {
-                    is Screen.MainMenu -> MainMenu(viewModel = viewModel, continueInfo = continueInfo)
+                    is Screen.MainMenu -> MainMenu(viewModel = viewModel, continueInfo = continueInfo, dailyInfo = dailyInfo)
 
                     is Screen.LevelSelect -> {
                         LevelSelectScreen(
@@ -178,6 +181,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                         StatsScreen(
                             stats = stats,
                             isTablet = viewModel.isTablet,
+                            today = today,
                             onBack = goToMainMenu,
                         )
                     }
@@ -215,10 +219,16 @@ private fun ScreenSystemBars(screen: Screen) {
 }
 
 @Composable
-private fun MainMenu(viewModel: MahjongViewModel, continueInfo: ContinueInfo?) {
+private fun MainMenu(
+    viewModel: MahjongViewModel,
+    continueInfo: ContinueInfo?,
+    dailyInfo: DailyChallengeInfo,
+) {
     MainMenuScreen(
         continueInfo = continueInfo,
+        dailyInfo = dailyInfo,
         onContinue = { viewModel.continueGame() },
+        onDailyChallenge = { viewModel.startDailyChallenge() },
         onPlayLevels = { viewModel.navigateTo(Screen.LevelSelect) },
         onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
         onStats = { viewModel.navigateTo(Screen.Stats) },

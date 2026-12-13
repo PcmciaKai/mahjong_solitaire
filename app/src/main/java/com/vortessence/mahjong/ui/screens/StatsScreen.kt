@@ -14,10 +14,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.GameStats
@@ -45,6 +49,7 @@ import com.vortessence.mahjong.ui.components.MaxListWidth
 import com.vortessence.mahjong.ui.components.groupItemColors
 import com.vortessence.mahjong.ui.components.groupItemContainerColor
 import com.vortessence.mahjong.ui.components.groupItemShapes
+import java.time.LocalDate
 
 /** Gap between the overview tiles, wider than between rows so each reads as its own tile. */
 private val TileGap = 8.dp
@@ -57,6 +62,7 @@ private val TileGap = 8.dp
 fun StatsScreen(
     stats: GameStats,
     isTablet: Boolean = false,
+    today: LocalDate = LocalDate.now(),
     onBack: () -> Unit,
 ) {
     val winRatePercent = if (stats.gamesPlayed > 0) {
@@ -125,6 +131,33 @@ fun StatsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                }
+
+                item(key = "daily-header") {
+                    GroupHeader(title = stringResource(R.string.stats_daily_challenge))
+                }
+
+                item(key = "daily-overview") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                        DailyStatTile(
+                            icon = Icons.Rounded.CalendarToday,
+                            title = stringResource(R.string.stats_daily_solved),
+                            value = stats.dailyStats.totalCompleted.toString(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        DailyStatTile(
+                            icon = Icons.Rounded.LocalFireDepartment,
+                            title = stringResource(R.string.stats_daily_streak),
+                            value = stats.dailyStats.currentStreak(today).toString(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        DailyStatTile(
+                            icon = Icons.Rounded.WorkspacePremium,
+                            title = stringResource(R.string.stats_daily_best_streak),
+                            value = stats.dailyStats.longestStreak.toString(),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
@@ -202,6 +235,48 @@ private fun StatTile(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Compact metric tile for the three-column Daily Challenge summary row. */
+@Composable
+private fun DailyStatTile(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = groupItemContainerColor(),
+        modifier = modifier.semantics(mergeDescendants = true) {},
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

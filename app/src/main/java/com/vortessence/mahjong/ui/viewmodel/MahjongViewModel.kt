@@ -12,6 +12,7 @@ import com.vortessence.mahjong.data.model.BoardTile
 import com.vortessence.mahjong.data.model.Chapter
 import com.vortessence.mahjong.data.model.Constellation
 import com.vortessence.mahjong.data.model.ContinueInfo
+import com.vortessence.mahjong.data.model.DailyChallengeInfo
 import com.vortessence.mahjong.data.model.DarkMode
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
@@ -22,6 +23,7 @@ import com.vortessence.mahjong.data.repository.ConstellationRepository
 import com.vortessence.mahjong.data.repository.GameRepository
 import com.vortessence.mahjong.data.repository.GameResult
 import com.vortessence.mahjong.data.repository.PreferencesRepository
+import com.vortessence.mahjong.engine.DailyChallengeGenerator
 import com.vortessence.mahjong.engine.MahjongGameEngine
 import com.vortessence.mahjong.engine.TileTapResult
 import com.vortessence.mahjong.engine.TutorialScript
@@ -42,6 +44,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 
 sealed class Screen {
@@ -68,6 +72,7 @@ class MahjongViewModel(
     private val isTabletProvider: () -> Boolean,
     // Board generation, solver-backed hints and reshuffles run here, off the main thread
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
 
     val isTablet: Boolean
@@ -112,6 +117,35 @@ class MahjongViewModel(
     private val _stats = MutableStateFlow(GameStats())
     val stats: StateFlow<GameStats> = _stats.asStateFlow()
 
+    private val _today = MutableStateFlow(todayProvider())
+    val today: StateFlow<LocalDate> = _today.asStateFlow()
+
+    val dailyInfo: StateFlow<DailyChallengeInfo> = combine(
+        _today.map { date -> date to DailyChallengeGenerator.generateConstellation(date) },
+        _stats,
+    ) { dateAndBoard, currentStats ->
+        val date = dateAndBoard.first
+        val constellation = dateAndBoard.second
+        DailyChallengeInfo(
+            date = date,
+            constellation = constellation,
+            completion = currentStats.dailyStats.completionFor(date),
+            currentStreak = currentStats.dailyStats.currentStreak(date),
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        run {
+            val date = _today.value
+            DailyChallengeInfo(
+                date = date,
+                constellation = DailyChallengeGenerator.generateConstellation(date),
+                completion = null,
+                currentStreak = 0,
+            )
+        },
+    )
+
     // The time of the last won game against the best before it; null for the tutorial
     private val _winSummary = MutableStateFlow<WinSummary?>(null)
     val winSummary: StateFlow<WinSummary?> = _winSummary.asStateFlow()
@@ -131,6 +165,7 @@ class MahjongViewModel(
                 constellationName = state.constellation.name,
                 remainingTiles = state.remainingTilesCount,
                 totalTiles = state.totalTilesCount,
+                dailyDate = DailyChallengeGenerator.parseDailyDate(state.constellation.id),
             )
         } else if (saved != null && saved.tiles.any { !it.isRemoved }) {
             ContinueInfo(
@@ -138,6 +173,7 @@ class MahjongViewModel(
                 constellationName = ConstellationRepository.getById(saved.constellationId).name,
                 remainingTiles = saved.tiles.count { !it.isRemoved },
                 totalTiles = saved.tiles.size,
+                dailyDate = DailyChallengeGenerator.parseDailyDate(saved.constellationId),
             )
         } else {
             null
@@ -222,11 +258,21 @@ class MahjongViewModel(
         }
     }
 
+    private fun refreshToday() {
+        val now = todayProvider()
+        if (_today.value != now) {
+            _today.value = now
+        }
+    }
+
     fun navigateTo(screen: Screen) {
         if (screen != Screen.Game) {
             settlePendingWin()
             pauseTimer()
             saveCurrentGame()
+        }
+        if (screen == Screen.MainMenu || screen == Screen.Stats) {
+            refreshToday()
         }
         _currentScreen.value = screen
     }
@@ -240,17 +286,21 @@ class MahjongViewModel(
         }
         val saved = _savedGame.value
         if (saved != null) {
-            val restored = saved.toGameState()
-            if (!restored.isWon && restored.remainingTilesCount > 0) {
-                cancelPendingWork()
-                _currentLevelIndex.value = saved.levelIndex
-                _gameState.value = restored
-                _timerSeconds.value = saved.timerSeconds
-                _tutorialStepIndex.value = TutorialScript.resumeStepFor(restored)
-                _currentScreen.value = Screen.Game
-                startTimer()
-                checkForDeadEnd(restored)
-            }
+            restoreSavedGame(saved)
+        }
+    }
+
+    private fun restoreSavedGame(saved: SavedGameState) {
+        val restored = saved.toGameState()
+        if (!restored.isWon && restored.remainingTilesCount > 0) {
+            cancelPendingWork()
+            _currentLevelIndex.value = saved.levelIndex
+            _gameState.value = restored
+            _timerSeconds.value = saved.timerSeconds
+            _tutorialStepIndex.value = TutorialScript.resumeStepFor(restored)
+            _currentScreen.value = Screen.Game
+            startTimer()
+            checkForDeadEnd(restored)
         }
     }
 
@@ -264,6 +314,37 @@ class MahjongViewModel(
     fun startConstellation(constellation: Constellation) {
         _currentLevelIndex.value = null
         initGame(constellation, countAsNewGame = true)
+        _currentScreen.value = Screen.Game
+    }
+
+    /**
+     * Starts (or resumes, if already in progress) the seed-based Daily Challenge for [date],
+     * defaulting to today's calendar date.
+     */
+    fun startDailyChallenge(date: LocalDate? = null) {
+        refreshToday()
+        val targetDate = date ?: _today.value
+        val targetId = DailyChallengeGenerator.dailyId(targetDate)
+
+        val current = _gameState.value
+        if (current != null && !current.isWon && current.remainingTilesCount > 0 && current.constellation.id == targetId) {
+            _currentScreen.value = Screen.Game
+            startTimer()
+            return
+        }
+        val saved = _savedGame.value
+        if (saved != null && saved.constellationId == targetId && saved.tiles.any { !it.isRemoved }) {
+            restoreSavedGame(saved)
+            return
+        }
+
+        _currentLevelIndex.value = null
+        val constellation = DailyChallengeGenerator.generateConstellation(targetDate)
+        initGame(
+            constellation = constellation,
+            countAsNewGame = true,
+            random = DailyChallengeGenerator.dealRandomFor(targetDate),
+        )
         _currentScreen.value = Screen.Game
     }
 
@@ -292,7 +373,11 @@ class MahjongViewModel(
      * Deals a new board for [constellation]. [countAsNewGame] is false when the player restarts
      * a game they have not finished, so that restarting does not count as another game played.
      */
-    private fun initGame(constellation: Constellation, countAsNewGame: Boolean) {
+    private fun initGame(
+        constellation: Constellation,
+        countAsNewGame: Boolean,
+        random: Random = Random,
+    ) {
         cancelPendingWork()
         pauseTimer()
         _gameState.value = null
@@ -300,7 +385,9 @@ class MahjongViewModel(
         _timerSeconds.value = 0L
 
         dealJob = viewModelScope.launch {
-            val state = withContext(computeDispatcher) { MahjongGameEngine.startNewGame(constellation) }
+            val state = withContext(computeDispatcher) {
+                MahjongGameEngine.startNewGame(constellation, random = random)
+            }
             val isTutorial = TutorialScript.isTutorial(state)
             _gameState.value = state
             _tutorialStepIndex.value = if (isTutorial) 0 else null
@@ -395,6 +482,7 @@ class MahjongViewModel(
         pauseTimer()
         clearSavedGame()
         val constellationId = wonState.constellation.id
+        val dailyDate = DailyChallengeGenerator.parseDailyDate(constellationId)
         val gameResult = GameResult(
             constellationId = constellationId,
             levelIndex = _currentLevelIndex.value,
@@ -402,12 +490,13 @@ class MahjongViewModel(
             timeSeconds = _timerSeconds.value,
             isAssisted = wonState.isAssisted,
             isTutorial = TutorialScript.isTutorial(wonState),
+            movesCount = wonState.movesCount,
         )
         // From the stats as they were before this win is recorded
-        _winSummary.value = if (gameResult.isTutorial) {
-            null
-        } else {
-            _stats.value.winSummary(constellationId, gameResult.timeSeconds, gameResult.isAssisted)
+        _winSummary.value = when {
+            gameResult.isTutorial -> null
+            dailyDate != null -> _stats.value.dailyWinSummary(dailyDate, gameResult.timeSeconds, gameResult.isAssisted)
+            else -> _stats.value.winSummary(constellationId, gameResult.timeSeconds, gameResult.isAssisted)
         }
         viewModelScope.launch {
             prefsRepo.recordGameWon(gameResult)
@@ -628,7 +717,13 @@ class MahjongViewModel(
         val current = _gameState.value ?: return
         // Playing again after finishing is a new game; restarting an unfinished one is not
         val isFinished = current.remainingTilesCount == 0
-        initGame(current.constellation, countAsNewGame = isFinished)
+        val dailyDate = DailyChallengeGenerator.parseDailyDate(current.constellation.id)
+        val dealRandom = if (dailyDate != null) {
+            DailyChallengeGenerator.dealRandomFor(dailyDate)
+        } else {
+            Random
+        }
+        initGame(current.constellation, countAsNewGame = isFinished, random = dealRandom)
     }
 
     fun playNextLevel() {
@@ -683,6 +778,7 @@ class MahjongViewModel(
     }
 
     fun onResume() {
+        refreshToday()
         sounds.onResume()
         if (_currentScreen.value == Screen.Game && _gameState.value?.isWon == false) {
             startTimer()

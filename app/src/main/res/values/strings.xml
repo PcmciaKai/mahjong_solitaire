@@ -41,7 +41,16 @@
     <string name="menu_title_mahjong">Mahjong</string>
     <string name="menu_title_solitaire">Solitaire</string>
     <string name="menu_continue">Continue Game</string>
+    <string name="menu_continue_daily">Continue Daily • %1$s</string>
     <string name="menu_play_levels">Play Levels</string>
+    <string name="menu_daily_challenge">Daily Challenge</string>
+    <string name="menu_daily_header">Daily • %1$s</string>
+    <string name="menu_daily_completed">Completed • %1$s</string>
+    <string name="menu_daily_in_progress">In progress • %1$s</string>
+    <plurals name="daily_streak_days">
+        <item quantity="one">%d day streak</item>
+        <item quantity="other">%d day streak</item>
+    </plurals>
     <string name="menu_choose_constellation">Choose Constellation</string>
     <string name="menu_statistics">Statistics</string>
     <string name="menu_settings">Settings</string>
@@ -65,10 +74,13 @@
     <!-- Restart confirmation -->
     <string name="restart_confirm_title">Restart this game?</string>
     <string name="restart_confirm_message">Your progress on this board will be lost and a new board will be dealt.</string>
+    <string name="restart_confirm_message_daily">Your progress on this board will be lost and this Daily Challenge will be reset to its starting layout.</string>
 
     <!-- Game won dialog -->
     <string name="won_tutorial_complete">Tutorial Complete</string>
     <string name="won_constellation_complete">Constellation Complete</string>
+    <string name="won_daily_complete">Daily Challenge Complete</string>
+    <string name="daily_game_subtitle">%1$s • %2$s</string>
     <string name="stat_time">Time</string>
     <string name="stat_moves">Moves</string>
     <string name="stat_difficulty">Difficulty</string>
@@ -153,6 +165,10 @@
     <string name="stats_win_rate">Win Rate</string>
     <string name="stats_win_rate_value">%1$d%%</string>
     <string name="stats_highest_level">Highest Level</string>
+    <string name="stats_daily_challenge">Daily Challenge</string>
+    <string name="stats_daily_solved">Solved</string>
+    <string name="stats_daily_streak">Streak</string>
+    <string name="stats_daily_best_streak">Best Streak</string>
     <string name="stats_best_times">Best Times</string>
     <string name="stats_best_times_empty">Complete your first constellation to see your best times here!</string>
     <string name="stats_assisted">assisted</string>

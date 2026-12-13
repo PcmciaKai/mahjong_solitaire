@@ -1,0 +1,5 @@
+- Daily Challenge: a new solvable board each day, seeded from the date so everyone plays the same layout offline
+- Daily calendar archive to play or replay past days, with streak tracking in Statistics
+- Chapter II ("Mastery"): 24 new constellations (12 phone, 12 tablet)
+- Silhouette previews and an "Uncompleted" filter in Constellation Select
+- Improved board margin clearance on playing mats

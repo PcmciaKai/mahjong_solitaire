@@ -4,17 +4,16 @@
 [![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/pcmciakai)
 
-Classic Mahjong Solitaire designed for a smooth, clean experience on low-performance phones and tablets. No ads, no interruptions.
+Classic Mahjong Solitaire designed for a smooth, clean and relaxing experience on phones, tablets and even desktop. Completely offline, with no ads and no interruptions.
 
 ## Features
 
-- **Guaranteed Solvable Boards:** Every generated game features a verified path to completion.
-- **Multiple Constellation Layouts:** Includes phone-optimized compact layouts as well as classic full-board constellations suitable for larger displays and tablets.
-- **Smooth Interaction & Canvas Rendering:** Optimized tile rendering engine with dynamic scaling and depth effects.
-- **Interactive Tutorial:** A guided tutorial level that teaches new players how the game works.
-- **Player Tools:** Unlimited hints, undo, reshuffling, and optional highlighting for playable tiles.
-- **Audio & Haptics:** Tactile tile collision sounds, ambient background music, and subtle haptic feedback (can be toggled in settings).
-- **Auto-Save:** Progress is saved automatically on state change.
+- **Daily Challenge & Calendar Archive:** A new seed-based, guaranteed-solvable board every day. It is generated entirely offline from the calendar date so everyone worldwide plays the exact same layout and deal. Track your streak, catch up or replay past days in the monthly calendar archive.
+- **48 Handcrafted Constellations in 2 Chapters:** Progress through *Foundations* and *Mastery* with 24 vertical phone-optimized layouts and 24 classic wide layouts for tablets, plus an interactive guided tutorial. Browse all boards with procedural silhouette previews and an *Uncompleted* filter.
+- **Guaranteed Solvable Boards & Smart Dead-End Tools:** Every board has a verified path to completion. Early dead-end detection, solver-backed hints, and animated rewind to the last winnable position help you recover without frustration.
+- **Tactile Visuals & Customization:** Choose from 9 traditional tile sets (Bone & Bamboo, Catalin, Celluloid, Melamine, Riichi, Acrylic, Wood, Jade, and Travel) with colourways, optional worn-tile patina, 4 table surfaces, warm lamp lighting, and light/dark/system themes.
+- **Smooth Canvas Rendering & Controls:** Dynamic board scaling, pinch-to-zoom and pan, adjustable animation speed, optional timer, unlimited undo and reshuffle, and TalkBack screen reader support.
+- **Audio, Haptics & Auto-Save:** Tactile tile sounds, pentatonic ambient background music, subtle haptic feedback, and automatic progress saving across sessions.
 
 ## Screenshots
 

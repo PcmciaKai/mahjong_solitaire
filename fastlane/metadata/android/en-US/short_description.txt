@@ -1,1 +1,1 @@
-A performance-oriented classic Mahjong Solitaire game.
+Offline classic Mahjong Solitaire with daily challenges and 48 layouts.

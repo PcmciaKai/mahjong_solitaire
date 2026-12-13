@@ -38,6 +38,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.DailyChallengeInfo
 import com.vortessence.mahjong.ui.screens.ConstellationSelectScreen
+import com.vortessence.mahjong.ui.screens.DailyArchiveScreen
 import com.vortessence.mahjong.ui.screens.GameScreen
 import com.vortessence.mahjong.ui.screens.LevelSelectScreen
 import com.vortessence.mahjong.ui.screens.MainMenuScreen
@@ -138,6 +139,16 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                         )
                     }
 
+                    is Screen.DailyArchive -> {
+                        DailyArchiveScreen(
+                            dailyStats = stats.dailyStats,
+                            today = today,
+                            continueInfo = continueInfo,
+                            onPlayDate = { date -> viewModel.startDailyChallenge(date) },
+                            onBack = goToMainMenu,
+                        )
+                    }
+
                     is Screen.Game -> {
                         GameScreen(
                             gameState = gameState,
@@ -163,6 +174,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                             deadEndPair = deadEndPair,
                             onNextLevel = { viewModel.playNextLevel() },
                             onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
+                            onDailyArchive = { viewModel.navigateTo(Screen.DailyArchive) },
                             onMainMenu = goToMainMenu,
                             onTutorialContinue = { viewModel.advanceTutorial() },
                             onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
@@ -182,6 +194,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                             stats = stats,
                             isTablet = viewModel.isTablet,
                             today = today,
+                            onDailyArchive = { viewModel.navigateTo(Screen.DailyArchive) },
                             onBack = goToMainMenu,
                         )
                     }
@@ -229,6 +242,7 @@ private fun MainMenu(
         dailyInfo = dailyInfo,
         onContinue = { viewModel.continueGame() },
         onDailyChallenge = { viewModel.startDailyChallenge() },
+        onDailyArchive = { viewModel.navigateTo(Screen.DailyArchive) },
         onPlayLevels = { viewModel.navigateTo(Screen.LevelSelect) },
         onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
         onStats = { viewModel.navigateTo(Screen.Stats) },

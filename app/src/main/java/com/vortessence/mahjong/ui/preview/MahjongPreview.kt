@@ -489,6 +489,7 @@ fun StatsScreenDailyPreview() {
             stats = stats,
             isTablet = false,
             today = today,
+            onDailyArchive = {},
             onBack = {},
         )
     }
@@ -520,7 +521,8 @@ fun StatsScreenDailyDarkPreview() {
     }
 }
 
-@Preview(name = "Daily Challenge Won", widthDp = 412, heightDp = 915)
+@Preview(name = "Daily Challenge Won (Portrait)", widthDp = 412, heightDp = 915)
+@Preview(name = "Daily Challenge Won (Landscape)", widthDp = 915, heightDp = 412)
 @Composable
 fun GameWonDailyPreview() {
     val date = java.time.LocalDate.of(2026, 12, 13)
@@ -534,7 +536,12 @@ fun GameWonDailyPreview() {
     MahjongTheme(darkMode = DarkMode.LIGHT) {
         GameScreen(
             gameState = won,
-            winSummary = WinSummary(timeSeconds = 184L, previousBestSeconds = null, isNewBest = false),
+            winSummary = WinSummary(
+                timeSeconds = 184L,
+                previousBestSeconds = null,
+                isNewBest = false,
+                dailyStreak = 5,
+            ),
             levelIndex = null,
             settings = GameSettings(animationSpeed = AnimationSpeed.OFF),
             onBack = {},
@@ -545,7 +552,73 @@ fun GameWonDailyPreview() {
             onReshuffle = {},
             onNextLevel = {},
             onChooseConstellation = {},
+            onDailyArchive = {},
             onMainMenu = {},
         )
     }
+}
+
+@Preview(name = "Daily Archive (Light 390dp)", widthDp = 390, heightDp = 844)
+@Composable
+fun DailyArchiveLightPreview() {
+    val today = java.time.LocalDate.of(2026, 12, 13)
+    val stats = sampleDailyArchiveStats(today)
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.DailyArchiveScreen(
+            dailyStats = stats,
+            today = today,
+            continueInfo = com.vortessence.mahjong.data.model.ContinueInfo(
+                levelIndex = null,
+                constellationName = "Azure Courtyard",
+                remainingTiles = 42,
+                totalTiles = 96,
+                dailyDate = today.minusDays(4),
+            ),
+            onPlayDate = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Daily Archive (Dark 390dp)", widthDp = 390, heightDp = 844)
+@Composable
+fun DailyArchiveDarkPreview() {
+    val today = java.time.LocalDate.of(2026, 12, 13)
+    val stats = sampleDailyArchiveStats(today)
+    MahjongTheme(darkMode = DarkMode.DARK) {
+        com.vortessence.mahjong.ui.screens.DailyArchiveScreen(
+            dailyStats = stats,
+            today = today,
+            onPlayDate = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Daily Archive (Small Phone 360dp)", widthDp = 360, heightDp = 640)
+@Composable
+fun DailyArchiveSmallPhonePreview() {
+    val today = java.time.LocalDate.of(2026, 12, 13)
+    val stats = sampleDailyArchiveStats(today)
+    MahjongTheme(darkMode = DarkMode.LIGHT) {
+        com.vortessence.mahjong.ui.screens.DailyArchiveScreen(
+            dailyStats = stats,
+            today = today,
+            onPlayDate = {},
+            onBack = {},
+        )
+    }
+}
+
+private fun sampleDailyArchiveStats(today: java.time.LocalDate): com.vortessence.mahjong.data.model.DailyStats {
+    val completions = mapOf(
+        today to com.vortessence.mahjong.data.model.DailyCompletion(today, 184L, 61, false),
+        today.minusDays(1) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(1), 212L, 52, false),
+        today.minusDays(2) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(2), 165L, 48, true),
+        today.minusDays(6) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(6), 198L, 46, false),
+        today.minusDays(7) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(7), 204L, 44, false),
+        today.minusDays(8) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(8), 190L, 44, false),
+        today.minusDays(9) to com.vortessence.mahjong.data.model.DailyCompletion(today.minusDays(9), 175L, 44, false),
+    )
+    return com.vortessence.mahjong.data.model.DailyStats(completions)
 }

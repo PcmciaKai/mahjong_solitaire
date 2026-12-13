@@ -104,6 +104,7 @@ fun GameScreen(
     deadEndPair: Pair<Int, Int>? = null,
     onNextLevel: () -> Unit,
     onChooseConstellation: () -> Unit,
+    onDailyArchive: () -> Unit = {},
     onMainMenu: () -> Unit,
     onTutorialContinue: () -> Unit = {},
     onSettingsChanged: (GameSettings) -> Unit = {},
@@ -276,6 +277,7 @@ fun GameScreen(
                     onPlayAgain = onRestart,
                     onNextLevel = onNextLevel,
                     onChooseConstellation = onChooseConstellation,
+                    onDailyArchive = onDailyArchive,
                     onMainMenu = onMainMenu,
                     modifier = Modifier
                         .fillMaxSize()

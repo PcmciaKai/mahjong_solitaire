@@ -808,4 +808,51 @@ class MahjongViewModelTest {
             restarted.tiles.map { Triple(it.id, it.tile, it.position) },
         )
     }
+
+    @Test
+    fun navigatingToDailyArchiveRefreshesTodayAndAllowsPlayingArchiveDate() {
+        val archiveDate = LocalDate.of(2026, 11, 20)
+        val expectedArchive = DailyChallengeGenerator.startDailyGame(archiveDate)
+
+        fakeToday = LocalDate.of(2026, 12, 14)
+        viewModel.navigateTo(Screen.DailyArchive)
+        assertEquals(Screen.DailyArchive, viewModel.currentScreen.value)
+        assertEquals(LocalDate.of(2026, 12, 14), viewModel.today.value)
+
+        viewModel.startDailyChallenge(archiveDate)
+        scheduler.runCurrent()
+
+        val state = viewModel.gameState.value!!
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(DailyChallengeGenerator.dailyId(archiveDate), state.constellation.id)
+        assertEquals(
+            expectedArchive.tiles.map { Triple(it.id, it.tile, it.position) },
+            state.tiles.map { Triple(it.id, it.tile, it.position) },
+        )
+    }
+
+    @Test
+    fun winningTodaysDailyPopulatesPostWinStreakInWinSummary() {
+        val yesterday = fakeToday.minusDays(1)
+        repository.statsFlow.value = GameStats(
+            dailyStats = com.vortessence.mahjong.data.model.DailyStats(
+                mapOf(
+                    yesterday to com.vortessence.mahjong.data.model.DailyCompletion(
+                        date = yesterday,
+                        timeSeconds = 150L,
+                        movesCount = 48,
+                        isAssisted = false,
+                    ),
+                ),
+            ),
+        )
+        scheduler.runCurrent()
+
+        continueFrom(oneMatchFromWinning(DailyChallengeGenerator.dailyId(fakeToday), levelIndex = null))
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        assertEquals(2, viewModel.winSummary.value?.dailyStreak)
+    }
 }

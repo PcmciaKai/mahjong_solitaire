@@ -52,6 +52,7 @@ sealed class Screen {
     data object MainMenu : Screen()
     data object LevelSelect : Screen()
     data object ConstellationSelect : Screen()
+    data object DailyArchive : Screen()
     data object Game : Screen()
     data object Settings : Screen()
     data object Stats : Screen()
@@ -271,7 +272,7 @@ class MahjongViewModel(
             pauseTimer()
             saveCurrentGame()
         }
-        if (screen == Screen.MainMenu || screen == Screen.Stats) {
+        if (screen == Screen.MainMenu || screen == Screen.Stats || screen == Screen.DailyArchive) {
             refreshToday()
         }
         _currentScreen.value = screen
@@ -495,7 +496,13 @@ class MahjongViewModel(
         // From the stats as they were before this win is recorded
         _winSummary.value = when {
             gameResult.isTutorial -> null
-            dailyDate != null -> _stats.value.dailyWinSummary(dailyDate, gameResult.timeSeconds, gameResult.isAssisted)
+            dailyDate != null -> _stats.value.dailyWinSummary(
+                date = dailyDate,
+                timeSeconds = gameResult.timeSeconds,
+                isAssisted = gameResult.isAssisted,
+                movesCount = gameResult.movesCount,
+                today = _today.value,
+            )
             else -> _stats.value.winSummary(constellationId, gameResult.timeSeconds, gameResult.isAssisted)
         }
         viewModelScope.launch {

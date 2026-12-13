@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
@@ -80,9 +83,11 @@ fun GameWonPanel(
     onPlayAgain: () -> Unit,
     onNextLevel: () -> Unit,
     onChooseConstellation: () -> Unit,
+    onDailyArchive: () -> Unit = {},
     onMainMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val isTutorial = gameState.constellation.id == ConstellationRepository.TUTORIAL_ID
     val dailyDate = DailyChallengeGenerator.parseDailyDate(gameState.constellation.id)
     val title = stringResource(
@@ -128,9 +133,27 @@ fun GameWonPanel(
                 val actions = @Composable {
                     WinActions(
                         hasNextLevel = hasNextLevel && levelIndex != null,
+                        isDaily = dailyDate != null,
                         onPlayAgain = onPlayAgain,
                         onNextLevel = onNextLevel,
                         onChooseConstellation = onChooseConstellation,
+                        onDailyArchive = onDailyArchive,
+                        onShareDaily = if (dailyDate != null && winSummary != null) {
+                            {
+                                val shareText = formatDailyShareText(
+                                    context = context,
+                                    date = dailyDate,
+                                    constellation = gameState.constellation,
+                                    timeSeconds = winSummary.timeSeconds,
+                                    movesCount = gameState.movesCount,
+                                    isAssisted = gameState.isAssisted,
+                                    streakDays = winSummary.dailyStreak,
+                                )
+                                shareDailyResult(context, shareText)
+                            }
+                        } else {
+                            null
+                        },
                         onMainMenu = onMainMenu,
                     )
                 }
@@ -348,44 +371,72 @@ private fun NewBestBadge(modifier: Modifier = Modifier) {
     }
 }
 
-/** The next level (or another go) first, then the ways out in decreasing emphasis. */
+/** The next level (or share/another go) first, then the ways out in decreasing emphasis. */
 @Composable
 private fun WinActions(
     hasNextLevel: Boolean,
+    isDaily: Boolean,
     onPlayAgain: () -> Unit,
     onNextLevel: () -> Unit,
     onChooseConstellation: () -> Unit,
+    onDailyArchive: () -> Unit,
+    onShareDaily: (() -> Unit)?,
     onMainMenu: () -> Unit,
 ) {
     val height = ButtonDefaults.MediumContainerHeight
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (hasNextLevel) {
-            PanelButton(
-                text = stringResource(R.string.won_next_level),
-                icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                onClick = onNextLevel,
-                height = height,
-                filled = true,
-            )
-            PanelButton(
-                text = stringResource(R.string.won_play_again),
-                icon = Icons.Rounded.Replay,
-                onClick = onPlayAgain,
-                height = height,
-                filled = false,
-            )
-        } else {
-            PanelButton(
-                text = stringResource(R.string.won_play_again),
-                icon = Icons.Rounded.Replay,
-                onClick = onPlayAgain,
-                height = height,
-                filled = true,
-            )
+        when {
+            isDaily && onShareDaily != null -> {
+                PanelButton(
+                    text = stringResource(R.string.won_share_result),
+                    icon = Icons.Rounded.Share,
+                    onClick = onShareDaily,
+                    height = height,
+                    filled = true,
+                )
+                PanelButton(
+                    text = stringResource(R.string.won_daily_archive),
+                    icon = Icons.Rounded.CalendarMonth,
+                    onClick = onDailyArchive,
+                    height = height,
+                    filled = false,
+                )
+            }
+            hasNextLevel -> {
+                PanelButton(
+                    text = stringResource(R.string.won_next_level),
+                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                    onClick = onNextLevel,
+                    height = height,
+                    filled = true,
+                )
+                PanelButton(
+                    text = stringResource(R.string.won_play_again),
+                    icon = Icons.Rounded.Replay,
+                    onClick = onPlayAgain,
+                    height = height,
+                    filled = false,
+                )
+            }
+            else -> {
+                PanelButton(
+                    text = stringResource(R.string.won_play_again),
+                    icon = Icons.Rounded.Replay,
+                    onClick = onPlayAgain,
+                    height = height,
+                    filled = true,
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onChooseConstellation, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.menu_choose_constellation), textAlign = TextAlign.Center)
+            if (isDaily && onShareDaily != null) {
+                TextButton(onClick = onPlayAgain, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.won_play_again), textAlign = TextAlign.Center)
+                }
+            } else {
+                TextButton(onClick = onChooseConstellation, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.menu_choose_constellation), textAlign = TextAlign.Center)
+                }
             }
             TextButton(onClick = onMainMenu, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.won_main_menu), textAlign = TextAlign.Center)

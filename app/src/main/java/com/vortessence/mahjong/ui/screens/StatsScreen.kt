@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -63,6 +64,7 @@ fun StatsScreen(
     stats: GameStats,
     isTablet: Boolean = false,
     today: LocalDate = LocalDate.now(),
+    onDailyArchive: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val winRatePercent = if (stats.gamesPlayed > 0) {
@@ -135,7 +137,22 @@ fun StatsScreen(
                 }
 
                 item(key = "daily-header") {
-                    GroupHeader(title = stringResource(R.string.stats_daily_challenge))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            GroupHeader(title = stringResource(R.string.stats_daily_challenge))
+                        }
+                        if (onDailyArchive != null) {
+                            TextButton(
+                                onClick = onDailyArchive,
+                                modifier = Modifier.padding(top = 12.dp),
+                            ) {
+                                Text(stringResource(R.string.stats_daily_archive))
+                            }
+                        }
+                    }
                 }
 
                 item(key = "daily-overview") {

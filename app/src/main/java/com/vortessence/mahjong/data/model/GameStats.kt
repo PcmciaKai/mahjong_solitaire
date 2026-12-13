@@ -33,8 +33,22 @@ data class GameStats(
     }
 
     /** How a newly won Daily Challenge compares with any earlier completion for [date]. */
-    fun dailyWinSummary(date: LocalDate, timeSeconds: Long, isAssisted: Boolean): WinSummary {
+    fun dailyWinSummary(
+        date: LocalDate,
+        timeSeconds: Long,
+        isAssisted: Boolean,
+        movesCount: Int = 0,
+        today: LocalDate = date,
+    ): WinSummary {
         val existing = dailyStats.completionFor(date)
+        val postWinStats = dailyStats.record(
+            DailyCompletion(
+                date = date,
+                timeSeconds = timeSeconds,
+                movesCount = movesCount,
+                isAssisted = isAssisted,
+            ),
+        )
         return WinSummary(
             timeSeconds = timeSeconds,
             previousBestSeconds = existing?.timeSeconds,
@@ -44,6 +58,7 @@ data class GameStats(
                 bestSeconds = existing.timeSeconds,
                 bestIsAssisted = existing.isAssisted,
             ),
+            dailyStreak = if (date == today) postWinStats.currentStreak(today) else 0,
         )
     }
 }
@@ -56,6 +71,7 @@ data class WinSummary(
     val timeSeconds: Long,
     val previousBestSeconds: Long?,
     val isNewBest: Boolean,
+    val dailyStreak: Int = 0,
 ) {
     val isFirstWin: Boolean get() = previousBestSeconds == null
 }

@@ -47,6 +47,7 @@
     <string name="menu_daily_header">Daily • %1$s</string>
     <string name="menu_daily_completed">Completed • %1$s</string>
     <string name="menu_daily_in_progress">In progress • %1$s</string>
+    <string name="menu_daily_archive">Daily Archive</string>
     <plurals name="daily_streak_days">
         <item quantity="one">%d day streak</item>
         <item quantity="other">%d day streak</item>
@@ -88,6 +89,8 @@
     <string name="won_no_assists">Solved without hints, undos or reshuffles</string>
     <string name="won_next_level">Next Level</string>
     <string name="won_play_again">Play Again</string>
+    <string name="won_share_result">Share Result</string>
+    <string name="won_daily_archive">Daily Archive</string>
     <string name="won_main_menu">Main Menu</string>
     <string name="won_new_best">New best time</string>
     <string name="won_previous_best">Previous best: %1$s</string>
@@ -166,9 +169,28 @@
     <string name="stats_win_rate_value">%1$d%%</string>
     <string name="stats_highest_level">Highest Level</string>
     <string name="stats_daily_challenge">Daily Challenge</string>
+    <string name="stats_daily_archive">Archive</string>
     <string name="stats_daily_solved">Solved</string>
     <string name="stats_daily_streak">Streak</string>
     <string name="stats_daily_best_streak">Best Streak</string>
+
+    <!-- Daily archive & share -->
+    <string name="daily_archive_title">Daily Archive</string>
+    <string name="daily_archive_prev_month">Previous month</string>
+    <string name="daily_archive_next_month">Next month</string>
+    <string name="daily_archive_month_progress">%1$d / %2$d solved</string>
+    <string name="daily_archive_today">Today</string>
+    <string name="daily_archive_not_solved">Not solved yet</string>
+    <string name="daily_archive_play">Play</string>
+    <string name="daily_archive_continue">Continue</string>
+    <string name="daily_archive_replay">Play Again</string>
+    <string name="daily_archive_day_completed">%1$s, completed in %2$s</string>
+    <string name="daily_archive_day_in_progress">%1$s, in progress</string>
+    <string name="daily_archive_day_available">%1$s, not completed</string>
+    <string name="daily_archive_day_future">%1$s, upcoming</string>
+    <string name="daily_share_header">Mahjong Solitaire • Daily Challenge</string>
+    <string name="daily_share_unassisted">Unassisted</string>
+    <string name="daily_share_chooser">Share Daily Result</string>
     <string name="stats_best_times">Best Times</string>
     <string name="stats_best_times_empty">Complete your first constellation to see your best times here!</string>
     <string name="stats_assisted">assisted</string>

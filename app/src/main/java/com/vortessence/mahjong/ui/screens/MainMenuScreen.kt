@@ -3,6 +3,7 @@ package com.vortessence.mahjong.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,14 +28,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -115,6 +118,7 @@ fun MainMenuScreen(
     dailyInfo: DailyChallengeInfo? = null,
     onContinue: () -> Unit = {},
     onDailyChallenge: () -> Unit = {},
+    onDailyArchive: () -> Unit = {},
     onPlayLevels: () -> Unit,
     onChooseConstellation: () -> Unit,
     onStats: () -> Unit,
@@ -135,6 +139,7 @@ fun MainMenuScreen(
                 compact = compact,
                 onContinue = onContinue,
                 onDailyChallenge = onDailyChallenge,
+                onDailyArchive = onDailyArchive,
                 onPlayLevels = onPlayLevels,
                 onChooseConstellation = onChooseConstellation,
                 onStats = onStats,
@@ -343,6 +348,7 @@ private fun MenuActions(
     compact: Boolean,
     onContinue: () -> Unit,
     onDailyChallenge: () -> Unit,
+    onDailyArchive: () -> Unit,
     onPlayLevels: () -> Unit,
     onChooseConstellation: () -> Unit,
     onStats: () -> Unit,
@@ -386,6 +392,7 @@ private fun MenuActions(
                 inProgressRemaining = continueInfo?.takeIf { it.dailyDate == dailyInfo.date }?.remainingTiles,
                 compact = compact,
                 onClick = onDailyChallenge,
+                onArchiveClick = onDailyArchive,
             )
         }
 
@@ -415,13 +422,14 @@ private fun MenuActions(
     }
 }
 
-/** Today's procedurally generated daily board, with its silhouette, date, status, and streak. */
+/** Today's procedurally generated daily board, with its silhouette, date, streak, and archive button. */
 @Composable
 private fun DailyChallengeCard(
     info: DailyChallengeInfo,
     inProgressRemaining: Int?,
     compact: Boolean,
     onClick: () -> Unit,
+    onArchiveClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val subtitle = when {
@@ -441,90 +449,102 @@ private fun DailyChallengeCard(
     }
 
     Surface(
-        onClick = onClick,
         shape = MaterialTheme.shapes.extraLarge,
         color = groupItemContainerColor(),
         contentColor = colors.onSurface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(
-                start = 14.dp,
-                end = 16.dp,
-                top = if (compact) 10.dp else 12.dp,
-                bottom = if (compact) 10.dp else 12.dp,
-            ),
-        ) {
-            ConstellationThumbnail(
-                constellation = info.constellation,
-                isCompleted = info.isCompleted,
-                size = if (compact) 46.dp else 52.dp,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onClick)
+                    .padding(
+                        start = 14.dp,
+                        end = 8.dp,
+                        top = if (compact) 10.dp else 12.dp,
+                        bottom = if (compact) 10.dp else 12.dp,
+                    ),
+            ) {
+                ConstellationThumbnail(
+                    constellation = info.constellation,
+                    isCompleted = info.isCompleted,
+                    size = if (compact) 46.dp else 52.dp,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.menu_daily_header, formatDailyDate(info.date)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (info.currentStreak > 0) {
+                            val streakDescription = pluralStringResource(
+                                R.plurals.daily_streak_days,
+                                info.currentStreak,
+                                info.currentStreak,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .background(colors.primaryContainer, CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .clearAndSetSemantics { contentDescription = streakDescription },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = null,
+                                    tint = colors.onPrimaryContainer,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = info.currentStreak.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = stringResource(R.string.menu_daily_header, formatDailyDate(info.date)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.primary,
+                        text = info.constellation.name,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (info.currentStreak > 0) {
-                        val streakDescription = pluralStringResource(
-                            R.plurals.daily_streak_days,
-                            info.currentStreak,
-                            info.currentStreak,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(colors.primaryContainer, CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                                .clearAndSetSemantics { contentDescription = streakDescription },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = colors.onPrimaryContainer,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = info.currentStreak.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onPrimaryContainer,
-                            )
-                        }
-                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    text = info.constellation.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            }
+            FilledTonalIconButton(
+                onClick = onArchiveClick,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = colors.surfaceContainerHighest,
+                    contentColor = colors.onSurfaceVariant,
+                ),
+                modifier = Modifier.padding(end = 10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = stringResource(R.string.menu_daily_archive),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-            )
         }
     }
 }

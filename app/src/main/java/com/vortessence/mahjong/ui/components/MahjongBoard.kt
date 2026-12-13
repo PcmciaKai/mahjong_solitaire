@@ -5,7 +5,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -18,6 +17,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -51,7 +51,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -64,12 +63,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.BoardTile
 import com.vortessence.mahjong.data.model.GameSettings
 import com.vortessence.mahjong.data.model.GameState
+import com.vortessence.mahjong.data.model.TableSurface
 import com.vortessence.mahjong.data.model.Tile
 import com.vortessence.mahjong.data.model.TileSuit
 import com.vortessence.mahjong.engine.BoardSolvabilityGenerator
@@ -107,7 +106,7 @@ private const val MAX_USER_ZOOM = 4f
 private val BOARD_MARGIN = 28.dp
 
 /** Space kept free around the tiles, in pixels, for each edge of the board's area. */
-private data class BoardPadding(val left: Float, val top: Float, val right: Float, val bottom: Float)
+internal data class BoardPadding(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /**
  * Automatic zoom as tiles are cleared: at most this much closer than the full board, and never
@@ -208,19 +207,18 @@ fun MahjongBoard(
         }
     }
 
-    var boardSize by remember { mutableStateOf(IntSize.Zero) }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             // Zoomed-in tiles must not spill over any surrounding UI
             .clipToBounds()
-            .onSizeChanged { boardSize = it }
     ) {
-        val canvasW = boardSize.width.toFloat()
-        val canvasH = boardSize.height.toFloat()
+        val canvasW = constraints.maxWidth.toFloat()
+        val canvasH = constraints.maxHeight.toFloat()
 
-        if ((canvasW > 0f) && (canvasH > 0f) && gameState.tiles.isNotEmpty()) {
+        if (constraints.hasBoundedWidth && constraints.hasBoundedHeight &&
+            (canvasW > 0f) && (canvasH > 0f) && gameState.tiles.isNotEmpty()
+        ) {
             key(gameState.constellation.id) {
                 BoardContent(
                     gameState = gameState,
@@ -259,13 +257,19 @@ private fun BoardContent(
 ) {
     val context = LocalContext.current
 
+    // Keep the tiles clear of the mat's stitched/framed border on every side, even when the
+    // caller's contentPadding is smaller (e.g. on large screens or on the card table's wide rail).
+    val effectivePadding = remember(paddingPx, settings.tableSurface, canvasW, canvasH) {
+        effectiveBoardPadding(paddingPx, settings.tableSurface, canvasW, canvasH)
+    }
+
     // Base transform: unzoomed full layout bounds
-    val baseTransform = remember(gameState.tiles.size, canvasW, canvasH, paddingPx) {
+    val baseTransform = remember(gameState.tiles.size, canvasW, canvasH, effectivePadding) {
         computeBoardTransform(
             tiles = gameState.tiles,
             availableWidth = canvasW,
             availableHeight = canvasH,
-            paddingPx = paddingPx
+            paddingPx = effectivePadding
         )
     }
 
@@ -274,7 +278,7 @@ private fun BoardContent(
         gameState.tiles,
         canvasW,
         canvasH,
-        paddingPx,
+        effectivePadding,
         settings.autoZoomEnabled,
         baseTransform
     ) {
@@ -285,7 +289,7 @@ private fun BoardContent(
                     tiles = activeTiles,
                     availableWidth = canvasW,
                     availableHeight = canvasH,
-                    paddingPx = paddingPx,
+                    paddingPx = effectivePadding,
                     maxZoomFactor = AUTO_ZOOM_MAX_FACTOR,
                     baseUnitX = baseTransform.unitX,
                     // Never larger than about AUTO_ZOOM_MIN_TILES_ACROSS tiles across the short side
@@ -305,7 +309,11 @@ private fun BoardContent(
 
     // While the player is zoomed in, the automatic camera stays where it was so the board doesn't
     // shift under their fingers. Once they zoom back out, it catches up with the remaining tiles.
-    var frozenCamera by remember { mutableStateOf<BoardTransform?>(null) }
+    // A window layout change (size, insets, toolbar) or surface change resets manual zoom so the
+    // board cleanly re-fits the mat.
+    var frozenCamera by remember(canvasW, canvasH, settings.tableSurface, effectivePadding) {
+        mutableStateOf<BoardTransform?>(null)
+    }
     val cameraTarget = frozenCamera ?: targetTransform
 
     val zoomAnimSpec = if (settings.animationsEnabled) {
@@ -321,21 +329,36 @@ private fun BoardContent(
     // never during composition, so its animation neither recomposes the board nor redraws the
     // tiles: they are drawn once, where the camera is heading, and their layer takes that drawing
     // to wherever the camera is on each frame, just like for the player's own zoom below.
-    val animatedUnitX = animateFloatAsState(
-        targetValue = cameraTarget.unitX,
-        animationSpec = zoomAnimSpec,
-        label = "boardUnitX"
-    )
-    val animatedStartX = animateFloatAsState(
-        targetValue = cameraTarget.startX,
-        animationSpec = zoomAnimSpec,
-        label = "boardStartX"
-    )
-    val animatedStartY = animateFloatAsState(
-        targetValue = cameraTarget.startY,
-        animationSpec = zoomAnimSpec,
-        label = "boardStartY"
-    )
+    // Keyed on canvas size and surface so layout or surface changes snap straight to the new
+    // playable area instead of gliding from coordinates of the previous geometry.
+    val animatedUnitX = remember(canvasW, canvasH, settings.tableSurface) { Animatable(cameraTarget.unitX) }
+    val animatedStartX = remember(canvasW, canvasH, settings.tableSurface) { Animatable(cameraTarget.startX) }
+    val animatedStartY = remember(canvasW, canvasH, settings.tableSurface) { Animatable(cameraTarget.startY) }
+    LaunchedEffect(
+        canvasW,
+        canvasH,
+        settings.tableSurface,
+        cameraTarget,
+        frozenCamera != null,
+        settings.animationsEnabled,
+        settings.animationSpeed,
+    ) {
+        if (frozenCamera != null || !settings.animationsEnabled) {
+            if (animatedUnitX.value != cameraTarget.unitX) animatedUnitX.snapTo(cameraTarget.unitX)
+            if (animatedStartX.value != cameraTarget.startX) animatedStartX.snapTo(cameraTarget.startX)
+            if (animatedStartY.value != cameraTarget.startY) animatedStartY.snapTo(cameraTarget.startY)
+        } else {
+            if (animatedUnitX.value != cameraTarget.unitX) {
+                launch { animatedUnitX.animateTo(cameraTarget.unitX, zoomAnimSpec) }
+            }
+            if (animatedStartX.value != cameraTarget.startX) {
+                launch { animatedStartX.animateTo(cameraTarget.startX, zoomAnimSpec) }
+            }
+            if (animatedStartY.value != cameraTarget.startY) {
+                launch { animatedStartY.animateTo(cameraTarget.startY, zoomAnimSpec) }
+            }
+        }
+    }
     // Where the automatic camera is right now, before the player's own zoom is applied
     val liveCamera = {
         BoardTransform.of(
@@ -345,18 +368,26 @@ private fun BoardContent(
         )
     }
 
-    // Pinch-to-zoom and panning by the player. The board leaves the composition whenever a new
-    // board is dealt, which resets the zoom.
+    // Pinch-to-zoom and panning by the player. Resets whenever a new board is dealt, the
+    // window layout changes, or the table surface changes.
     //
     // The live zoom is only read in gesture handlers and layer blocks, never during composition,
     // so a pinch neither recomposes the board nor redraws its tiles: the tiles stay drawn at the
     // zoom where the last gesture ended (the "baked" zoom), and their layer scales and moves that
     // drawing to the live zoom. Once the fingers lift, the baked zoom catches up and the tiles are
     // drawn once more, at full quality for their new size.
-    var userScale by remember { mutableFloatStateOf(MIN_USER_ZOOM) }
-    var userOffset by remember { mutableStateOf(Offset.Zero) }
-    var bakedScale by remember { mutableFloatStateOf(MIN_USER_ZOOM) }
-    var bakedOffset by remember { mutableStateOf(Offset.Zero) }
+    var userScale by remember(canvasW, canvasH, settings.tableSurface, effectivePadding) {
+        mutableFloatStateOf(MIN_USER_ZOOM)
+    }
+    var userOffset by remember(canvasW, canvasH, settings.tableSurface, effectivePadding) {
+        mutableStateOf(Offset.Zero)
+    }
+    var bakedScale by remember(canvasW, canvasH, settings.tableSurface, effectivePadding) {
+        mutableFloatStateOf(MIN_USER_ZOOM)
+    }
+    var bakedOffset by remember(canvasW, canvasH, settings.tableSurface, effectivePadding) {
+        mutableStateOf(Offset.Zero)
+    }
     val canvasCenter = Offset(canvasW / 2f, canvasH / 2f)
 
     // Everything on screen right now: the automatic camera with the player's zoom on top
@@ -510,7 +541,7 @@ private fun BoardContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(canvasW, canvasH) {
+            .pointerInput(canvasW, canvasH, settings.tableSurface, effectivePadding) {
                 // Only take over single-finger drags while actually zoomed in; at 1x, only a
                 // two-finger pinch starts a transform so slightly wobbly taps are never cancelled.
                 detectBoardTransformGestures(
@@ -537,7 +568,7 @@ private fun BoardContent(
                     )
                 }
             }
-            .pointerInput(canvasW, canvasH) {
+            .pointerInput(canvasW, canvasH, settings.tableSurface, effectivePadding) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -557,7 +588,7 @@ private fun BoardContent(
                     }
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(canvasW, canvasH, settings.tableSurface, effectivePadding) {
                 // Once the last finger lifts, the tiles are drawn again at the zoom the player
                 // ended up with. Only watches, so it never takes events from the other detectors.
                 awaitEachGesture {
@@ -1189,7 +1220,26 @@ private fun lampOver(screenLamp: LampSpot, base: BoardTransform, board: BoardTra
     reach = screenLamp.reach * board.scaleFrom(base),
 )
 
-private fun computeBoardTransform(
+/**
+ * Combines the caller's [contentPadding] (system bars, gesture zones, floating controls) with
+ * the clearance needed to keep tiles inside [surface]'s stitched or framed border.
+ */
+internal fun effectiveBoardPadding(
+    contentPadding: BoardPadding,
+    surface: TableSurface,
+    canvasWidth: Float,
+    canvasHeight: Float,
+): BoardPadding {
+    val surfaceInset = TableSurfaceRenderer.playableInset(surface, canvasWidth, canvasHeight)
+    return BoardPadding(
+        left = max(contentPadding.left, surfaceInset),
+        top = max(contentPadding.top, surfaceInset),
+        right = max(contentPadding.right, surfaceInset),
+        bottom = max(contentPadding.bottom, surfaceInset),
+    )
+}
+
+internal fun computeBoardTransform(
     tiles: List<BoardTile>,
     availableWidth: Float,
     availableHeight: Float,

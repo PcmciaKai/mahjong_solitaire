@@ -40,6 +40,38 @@ import kotlin.random.Random
  */
 object TableSurfaceRenderer {
 
+    private const val UNIT_DIVISOR = 400f
+    private const val FELT_BINDING_UNITS = 7f
+    private const val LEATHER_FRAME_UNITS = 16f
+    private const val LEATHER_RULE_UNITS = LEATHER_FRAME_UNITS + 4f
+    private const val CARD_TABLE_RAIL_UNITS = 20f
+
+    /** Small margin kept between the inner edge of a surface's border/stitching and the tiles. */
+    private const val PLAYABLE_MARGIN_UNITS = 8f
+
+    private fun unit(width: Float, height: Float): Float =
+        min(width, height).coerceAtLeast(0f) / UNIT_DIVISOR
+
+    /**
+     * How far [surface]'s border (bound edge, stitched rail, or tooled frame) reaches inward from
+     * each edge of a [width] by [height] table, in pixels.
+     */
+    fun borderInset(surface: TableSurface, width: Float, height: Float): Float {
+        val unit = unit(width, height)
+        return when (surface) {
+            TableSurface.GREEN_MAT, TableSurface.BLUE_MAT -> FELT_BINDING_UNITS * unit
+            TableSurface.LEATHER_MAT -> LEATHER_RULE_UNITS * unit
+            TableSurface.CARD_TABLE -> CARD_TABLE_RAIL_UNITS * unit
+        }
+    }
+
+    /**
+     * Minimum inset from each edge of a [width] by [height] table so tiles stay clear of
+     * [surface]'s stitched or framed border with a small margin to spare.
+     */
+    fun playableInset(surface: TableSurface, width: Float, height: Float): Float =
+        borderInset(surface, width, height) + (PLAYABLE_MARGIN_UNITS * unit(width, height))
+
     @Suppress("UNUSED_PARAMETER")
     fun drawTableSurface(
         scope: DrawScope,
@@ -48,7 +80,7 @@ object TableSurfaceRenderer {
         height: Float,
         context: Context? = null,
     ) {
-        val unit = min(width, height) / 400f
+        val unit = unit(width, height)
         // Patterns are laid out from the centre and may run past the edges
         scope.clipRect(0f, 0f, width, height) {
             when (surface) {
@@ -202,7 +234,7 @@ object TableSurfaceRenderer {
             radialBase(width, height, colors.center, colors.mid, colors.edge)
 
             // Binding tape around the edge
-            val binding = 7f * unit
+            val binding = FELT_BINDING_UNITS * unit
             val innerRadius = 4f * unit
             drawPath(framePath(insetRect(0f), insetRect(binding), 0f, innerRadius), colors.binding)
             // The tape is raised: it catches light on its inner edge and shades the felt next to it
@@ -267,11 +299,11 @@ object TableSurfaceRenderer {
 
         // Blind-tooled frame: a line pressed into the leather, dark in the groove with a light
         // lip on its lower-right side
-        val frame = 16f * unit
+        val frame = LEATHER_FRAME_UNITS * unit
         insetOutline(frame + (0.5f * unit), 0f, Color(0xFFFFE2C0).copy(alpha = 0.08f), 0.8f * unit)
         insetOutline(frame, 0f, Color.Black.copy(alpha = 0.45f), 0.8f * unit)
         // Gilt rule just inside it
-        val rule = frame + (4f * unit)
+        val rule = LEATHER_RULE_UNITS * unit
         insetOutline(rule, 0f, LeatherGold.copy(alpha = 0.7f), 0.6f * unit)
 
         // Gilt corner ornaments, sitting on the corners of the gilt rule
@@ -367,7 +399,7 @@ object TableSurfaceRenderer {
         radialBase(width, height, Color(0xFF842838), Color(0xFF5E1726), Color(0xFF380C16))
         feltFibres(unit, strength = 0.6f)
 
-        val rail = 20f * unit
+        val rail = CARD_TABLE_RAIL_UNITS * unit
         val radius = 16f * unit
         val outer = insetRect(0f)
         val inner = insetRect(rail)

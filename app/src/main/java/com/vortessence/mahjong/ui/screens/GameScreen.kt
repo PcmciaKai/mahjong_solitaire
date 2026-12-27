@@ -60,6 +60,7 @@ import com.vortessence.mahjong.ui.components.GameWonPanel
 import com.vortessence.mahjong.ui.components.MahjongBoard
 import com.vortessence.mahjong.ui.components.StalematePanel
 import com.vortessence.mahjong.ui.components.TutorialCard
+import java.time.LocalDate
 
 /** Distance between the floating toolbar and the edge of the screen (beyond the system bars). */
 private val TOOLBAR_SCREEN_OFFSET = 8.dp
@@ -105,6 +106,8 @@ fun GameScreen(
     onNextLevel: () -> Unit,
     onChooseConstellation: () -> Unit,
     onDailyArchive: () -> Unit = {},
+    nextDailyDate: LocalDate? = null,
+    onNextDaily: () -> Unit = {},
     onMainMenu: () -> Unit,
     onTutorialContinue: () -> Unit = {},
     onSettingsChanged: (GameSettings) -> Unit = {},
@@ -278,6 +281,8 @@ fun GameScreen(
                     onNextLevel = onNextLevel,
                     onChooseConstellation = onChooseConstellation,
                     onDailyArchive = onDailyArchive,
+                    nextDailyDate = nextDailyDate,
+                    onNextDaily = onNextDaily,
                     onMainMenu = onMainMenu,
                     modifier = Modifier
                         .fillMaxSize()

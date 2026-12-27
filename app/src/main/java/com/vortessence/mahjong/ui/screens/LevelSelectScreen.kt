@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.Chapter
 import com.vortessence.mahjong.data.model.Constellation
+import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
@@ -94,6 +95,7 @@ fun LevelSelectScreen(
     isTablet: Boolean = false,
     chapters: List<Chapter> = ConstellationRepository.getChapters(isTablet),
     tutorial: Constellation = ConstellationRepository.tutorialConstellation,
+    regularContinueInfo: ContinueInfo? = null,
     onLevelSelected: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -174,11 +176,15 @@ fun LevelSelectScreen(
                     .fillMaxSize(),
             ) {
                 item(key = tutorialEntry.constellation.id) {
+                    val inProgressRemaining = regularContinueInfo
+                        ?.takeIf { it.levelIndex == tutorialEntry.levelIndex && it.constellationId == tutorialEntry.constellation.id }
+                        ?.remainingTiles
                     LevelRow(
                         entry = tutorialEntry,
                         status = statusOf(tutorialEntry),
                         bestTime = null,
                         isBestTimeAssisted = false,
+                        inProgressRemaining = inProgressRemaining,
                         index = 0,
                         count = 1,
                         onClick = { onLevelSelected(tutorialEntry.levelIndex) },
@@ -205,11 +211,15 @@ fun LevelSelectScreen(
                         )
                         itemsIndexed(group, key = { _, entry -> entry.constellation.id }) { index, entry ->
                             val status = statusOf(entry)
+                            val inProgressRemaining = regularContinueInfo
+                                ?.takeIf { it.levelIndex == entry.levelIndex && it.constellationId == entry.constellation.id }
+                                ?.remainingTiles
                             LevelRow(
                                 entry = entry,
                                 status = status,
                                 bestTime = stats.bestTimes[entry.constellation.id],
                                 isBestTimeAssisted = entry.constellation.id in stats.assistedBestTimes,
+                                inProgressRemaining = inProgressRemaining,
                                 index = index,
                                 count = group.size,
                                 onClick = { onLevelSelected(entry.levelIndex) },
@@ -334,6 +344,7 @@ private fun LevelRow(
     status: LevelStatus,
     bestTime: Long?,
     isBestTimeAssisted: Boolean,
+    inProgressRemaining: Int?,
     index: Int,
     count: Int,
     onClick: () -> Unit,
@@ -351,7 +362,17 @@ private fun LevelRow(
             { Text(stringResource(R.string.level_number, entry.levelIndex)) }
         },
         supportingContent = {
-            Text(pluralStringResource(R.plurals.tile_count, constellation.tileCount, constellation.tileCount))
+            if (inProgressRemaining != null) {
+                Text(
+                    text = stringResource(
+                        R.string.menu_daily_in_progress,
+                        pluralStringResource(R.plurals.tiles_remaining, inProgressRemaining, inProgressRemaining),
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Text(pluralStringResource(R.plurals.tile_count, constellation.tileCount, constellation.tileCount))
+            }
         },
         trailingContent = when {
             bestTime != null -> {

@@ -1,0 +1,5 @@
+- Separate save slots for regular games and Daily Challenges so switching modes preserves your progress
+- Confirmation prompt before replacing an unfinished game, and automatic resume when tapping the same board
+- "Next Day" button after finishing a past Daily Challenge to jump to the next uncompleted day
+- Daily Archive now reopens on the last played date
+- Improved solver memory usage and board rendering stability

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vortessence.mahjong.R
 import com.vortessence.mahjong.data.model.Constellation
+import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.Difficulty
 import com.vortessence.mahjong.data.model.GameStats
 import com.vortessence.mahjong.data.repository.ConstellationRepository
@@ -101,6 +102,7 @@ internal fun filterConstellations(
 @Composable
 fun ConstellationSelectScreen(
     stats: GameStats,
+    regularContinueInfo: ContinueInfo? = null,
     onConstellationSelected: (Constellation) -> Unit,
     onBack: () -> Unit,
     initialDifficultyFilter: Difficulty? = null,
@@ -174,6 +176,9 @@ fun ConstellationSelectScreen(
                         val difficulty = group.first().difficulty
                         difficultyHeader(key = "header-${difficulty.name}", difficulty = difficulty)
                         itemsIndexed(group, key = { _, constellation -> constellation.id }) { index, constellation ->
+                            val inProgressRemaining = regularContinueInfo
+                                ?.takeIf { it.constellationId == constellation.id }
+                                ?.remainingTiles
                             ConstellationRow(
                                 constellation = constellation,
                                 isCompleted = constellation.id in stats.completedConstellations,
@@ -181,6 +186,7 @@ fun ConstellationSelectScreen(
                                 bestTime = stats.bestTimes[constellation.id]
                                     .takeIf { constellation.id != ConstellationRepository.TUTORIAL_ID },
                                 isBestTimeAssisted = constellation.id in stats.assistedBestTimes,
+                                inProgressRemaining = inProgressRemaining,
                                 index = index,
                                 count = group.size,
                                 onClick = { onConstellationSelected(constellation) },
@@ -389,6 +395,7 @@ private fun ConstellationRow(
     isCompleted: Boolean,
     bestTime: Long?,
     isBestTimeAssisted: Boolean,
+    inProgressRemaining: Int?,
     index: Int,
     count: Int,
     onClick: () -> Unit,
@@ -428,7 +435,17 @@ private fun ConstellationRow(
             }
         },
         supportingContent = {
-            Text(constellation.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (inProgressRemaining != null) {
+                Text(
+                    text = stringResource(
+                        R.string.menu_daily_in_progress,
+                        pluralStringResource(R.plurals.tiles_remaining, inProgressRemaining, inProgressRemaining),
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Text(constellation.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         },
         trailingContent = bestTime?.let { seconds ->
             { BestTime(seconds = seconds, isAssisted = isBestTimeAssisted) }

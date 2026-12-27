@@ -44,17 +44,22 @@ data class GameResult(
 )
 
 /**
- * Persistent storage for settings, statistics and the game in progress.
+ * Persistent storage for settings, statistics and in-progress games.
+ * Regular games (levels and constellations) and Daily Challenges each have their own save slot so
+ * switching between modes never overwrites the other.
  */
 interface GameRepository {
     val settingsFlow: Flow<GameSettings>
     val statsFlow: Flow<GameStats>
     val savedGameFlow: Flow<SavedGameState?>
+    val savedDailyGameFlow: Flow<SavedGameState?>
     suspend fun updateSettings(settings: GameSettings)
     suspend fun recordGameStarted()
     suspend fun recordGameWon(result: GameResult)
     suspend fun saveGame(savedState: SavedGameState)
     suspend fun clearSavedGame()
+    suspend fun saveDailyGame(savedState: SavedGameState)
+    suspend fun clearSavedDailyGame()
 }
 
 class PreferencesRepository(private val context: Context) : GameRepository {
@@ -91,6 +96,7 @@ class PreferencesRepository(private val context: Context) : GameRepository {
         // format: "2026-12-13:142:48,2026-12-12:195:52:a"
         val DAILY_COMPLETIONS = stringPreferencesKey("daily_completions")
         val SAVED_GAME = stringPreferencesKey("saved_game")
+        val SAVED_DAILY_GAME = stringPreferencesKey("saved_daily_game")
         val TABLE_SURFACE = stringPreferencesKey("table_surface")
     }
 
@@ -284,22 +290,69 @@ class PreferencesRepository(private val context: Context) : GameRepository {
 
     override val savedGameFlow: Flow<SavedGameState?> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.SAVED_GAME] ?: ""
-        if (raw.isNotEmpty()) {
-            SavedGameState.deserialize(raw)
-        } else {
-            null
+        if (raw.isEmpty()) return@map null
+        val saved = SavedGameState.deserialize(raw) ?: return@map null
+        // Older versions stored daily saves in SAVED_GAME; route those to savedDailyGameFlow instead
+        saved.takeUnless { DailyChallengeGenerator.isDailyId(it.constellationId) }
+    }
+
+    override val savedDailyGameFlow: Flow<SavedGameState?> = context.dataStore.data.map { prefs ->
+        val dailyRaw = prefs[Keys.SAVED_DAILY_GAME] ?: ""
+        if (dailyRaw.isNotEmpty()) {
+            return@map SavedGameState.deserialize(dailyRaw)
         }
+        val legacyRaw = prefs[Keys.SAVED_GAME] ?: ""
+        if (legacyRaw.isEmpty()) return@map null
+        val legacy = SavedGameState.deserialize(legacyRaw) ?: return@map null
+        legacy.takeIf { DailyChallengeGenerator.isDailyId(it.constellationId) }
     }
 
     override suspend fun saveGame(savedState: SavedGameState) {
         context.dataStore.edit { prefs ->
+            migrateLegacyDailySaveIfNeeded(prefs)
             prefs[Keys.SAVED_GAME] = savedState.serialize()
         }
     }
 
     override suspend fun clearSavedGame() {
         context.dataStore.edit { prefs ->
+            migrateLegacyDailySaveIfNeeded(prefs)
             prefs.remove(Keys.SAVED_GAME)
+        }
+    }
+
+    /**
+     * Older app versions stored Daily Challenge saves in [Keys.SAVED_GAME]. Copy any such save
+     * into [Keys.SAVED_DAILY_GAME] before modifying [Keys.SAVED_GAME] so starting a regular game
+     * after upgrading never destroys a pre-existing Daily Challenge save.
+     */
+    private fun migrateLegacyDailySaveIfNeeded(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        if (!prefs[Keys.SAVED_DAILY_GAME].isNullOrEmpty()) return
+        val legacyRaw = prefs[Keys.SAVED_GAME] ?: return
+        val legacy = SavedGameState.deserialize(legacyRaw) ?: return
+        if (DailyChallengeGenerator.isDailyId(legacy.constellationId)) {
+            prefs[Keys.SAVED_DAILY_GAME] = legacyRaw
+        }
+    }
+
+    override suspend fun saveDailyGame(savedState: SavedGameState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SAVED_DAILY_GAME] = savedState.serialize()
+            // Clean up any legacy daily save left in the regular slot from older app versions
+            val legacy = prefs[Keys.SAVED_GAME]?.let { SavedGameState.deserialize(it) }
+            if (legacy != null && DailyChallengeGenerator.isDailyId(legacy.constellationId)) {
+                prefs.remove(Keys.SAVED_GAME)
+            }
+        }
+    }
+
+    override suspend fun clearSavedDailyGame() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.SAVED_DAILY_GAME)
+            val legacy = prefs[Keys.SAVED_GAME]?.let { SavedGameState.deserialize(it) }
+            if (legacy != null && DailyChallengeGenerator.isDailyId(legacy.constellationId)) {
+                prefs.remove(Keys.SAVED_GAME)
+            }
         }
     }
 }

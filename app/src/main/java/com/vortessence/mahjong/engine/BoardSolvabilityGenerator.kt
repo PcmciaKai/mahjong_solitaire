@@ -19,6 +19,10 @@ object BoardSolvabilityGenerator {
     /** How often a long search checks whether it is still wanted: every 1024 board states. */
     private const val KEEP_GOING_CHECK_MASK = 1023
 
+    /** Cap on cached dead-end masks so a 300k-state search cannot blow up the heap on low-RAM devices. */
+    private const val MAX_LONG_DEAD_ENDS = 65_536
+    private const val MAX_BITSET_DEAD_ENDS = 32_768
+
     /**
      * Checks if tile B overlaps tile A in the 2D plane.
      */
@@ -28,14 +32,29 @@ object BoardSolvabilityGenerator {
         return overlapX && overlapY
     }
 
+    private fun isCoveredBy(a: TilePosition, b: TilePosition): Boolean =
+        b.z > a.z && isOverlap2D(a.x, a.y, b.x, b.y)
+
+    private fun isBlockedLeftBy(a: TilePosition, b: TilePosition): Boolean {
+        if (b.z != a.z || b == a) return false
+        val touching = abs((b.x + TILE_W) - a.x) < 0.15f || (b.x < a.x && b.x + TILE_W > a.x)
+        if (!touching) return false
+        return max(a.y, b.y) < min(a.y + TILE_H, b.y + TILE_H) - EPS
+    }
+
+    private fun isBlockedRightBy(a: TilePosition, b: TilePosition): Boolean {
+        if (b.z != a.z || b == a) return false
+        val touching = abs((a.x + TILE_W) - b.x) < 0.15f || (b.x > a.x && a.x + TILE_W > b.x)
+        if (!touching) return false
+        return max(a.y, b.y) < min(a.y + TILE_H, b.y + TILE_H) - EPS
+    }
+
     /**
      * Checks if tile A is covered from above by any higher layer tile in [positions].
      */
     fun isCovered(a: TilePosition, positions: Collection<TilePosition>): Boolean {
         for (b in positions) {
-            if (b.z > a.z && isOverlap2D(a.x, a.y, b.x, b.y)) {
-                return true
-            }
+            if (isCoveredBy(a, b)) return true
         }
         return false
     }
@@ -45,14 +64,7 @@ object BoardSolvabilityGenerator {
      */
     fun isBlockedLeft(a: TilePosition, positions: Collection<TilePosition>): Boolean {
         for (b in positions) {
-            if (b.z == a.z && b != a) {
-                // b is to the left of a and touching or overlapping
-                val touching = abs((b.x + TILE_W) - a.x) < 0.15f || (b.x < a.x && b.x + TILE_W > a.x)
-                if (touching) {
-                    val verticalOverlap = max(a.y, b.y) < min(a.y + TILE_H, b.y + TILE_H) - EPS
-                    if (verticalOverlap) return true
-                }
-            }
+            if (isBlockedLeftBy(a, b)) return true
         }
         return false
     }
@@ -62,14 +74,7 @@ object BoardSolvabilityGenerator {
      */
     fun isBlockedRight(a: TilePosition, positions: Collection<TilePosition>): Boolean {
         for (b in positions) {
-            if (b.z == a.z && b != a) {
-                // b is to the right of a and touching or overlapping
-                val touching = abs((a.x + TILE_W) - b.x) < 0.15f || (b.x > a.x && a.x + TILE_W > b.x)
-                if (touching) {
-                    val verticalOverlap = max(a.y, b.y) < min(a.y + TILE_H, b.y + TILE_H) - EPS
-                    if (verticalOverlap) return true
-                }
-            }
+            if (isBlockedRightBy(a, b)) return true
         }
         return false
     }
@@ -142,6 +147,211 @@ object BoardSolvabilityGenerator {
         if (n % 2 != 0) return false
         if (hasBuriedMatch(tiles)) return false
 
+        val keyIds = HashMap<String, Int>(n)
+        val matchKeyId = IntArray(n) { i ->
+            keyIds.getOrPut(tiles[i].second.matchKey) { keyIds.size }
+        }
+
+        return if (n <= 64) {
+            canBeClearedLongMask(tiles, matchKeyId, maxStates, keepGoing)
+        } else {
+            canBeClearedBitSet(tiles, matchKeyId, maxStates, keepGoing)
+        }
+    }
+
+    /**
+     * Zero-allocation-per-state solver for boards up to 64 tiles using primitive [Long] bitmasks
+     * and a bounded open-addressed dead-end set.
+     */
+    private fun canBeClearedLongMask(
+        tiles: List<Pair<TilePosition, Tile>>,
+        matchKeyId: IntArray,
+        maxStates: Int,
+        keepGoing: () -> Boolean,
+    ): Boolean? {
+        val n = tiles.size
+        val above = LongArray(n)
+        val left = LongArray(n)
+        val right = LongArray(n)
+        val blocksCount = IntArray(n)
+
+        for (i in 0 until n) {
+            val a = tiles[i].first
+            var aMask = 0L
+            var lMask = 0L
+            var rMask = 0L
+            for (j in 0 until n) {
+                if (i == j) continue
+                val b = tiles[j].first
+                val bit = 1L shl j
+                if (isCoveredBy(a, b)) aMask = aMask or bit
+                if (isBlockedLeftBy(a, b)) lMask = lMask or bit
+                if (isBlockedRightBy(a, b)) rMask = rMask or bit
+            }
+            above[i] = aMask
+            left[i] = lMask
+            right[i] = rMask
+        }
+        for (i in 0 until n) {
+            val bit = 1L shl i
+            var count = 0
+            for (j in 0 until n) {
+                if ((above[j] and bit) != 0L || (left[j] and bit) != 0L || (right[j] and bit) != 0L) {
+                    count++
+                }
+            }
+            blocksCount[i] = count
+        }
+
+        val maxDepth = (n / 2) + 1
+        val freeScratch = Array(maxDepth) { IntArray(n) }
+        // Each board has at most n*(n-1)/2 pairs, and free pairs are bounded by freeCount*(freeCount-1)/2
+        val pairScratch = Array(maxDepth) { IntArray(n * 2) }
+        val scoreScratch = Array(maxDepth) { IntArray(n * 2) }
+        val deadEnds = BoundedLongHashSet(min(maxStates, MAX_LONG_DEAD_ENDS))
+        var explored = 0
+
+        fun search(mask: Long, depth: Int): Boolean? {
+            if (mask == 0L) return true
+            if (deadEnds.contains(mask)) return false
+            if (++explored > maxStates) return null
+            if ((explored and KEEP_GOING_CHECK_MASK) == 0 && !keepGoing()) return null
+
+            val free = freeScratch[depth]
+            var freeCount = 0
+            var rem = mask
+            while (rem != 0L) {
+                val i = java.lang.Long.numberOfTrailingZeros(rem)
+                rem = rem and (rem - 1L)
+                if ((above[i] and mask) == 0L && ((left[i] and mask) == 0L || (right[i] and mask) == 0L)) {
+                    free[freeCount++] = i
+                }
+            }
+
+            var pairs = pairScratch[depth]
+            var scores = scoreScratch[depth]
+            var pairCount = 0
+            for (x in 0 until freeCount) {
+                val a = free[x]
+                val keyA = matchKeyId[a]
+                val blocksA = blocksCount[a]
+                for (y in (x + 1) until freeCount) {
+                    val b = free[y]
+                    if (keyA == matchKeyId[b]) {
+                        if (pairCount == pairs.size) {
+                            pairs = pairs.copyOf(pairs.size * 2)
+                            scores = scores.copyOf(scores.size * 2)
+                            pairScratch[depth] = pairs
+                            scoreScratch[depth] = scores
+                        }
+                        pairs[pairCount] = (a shl 8) or b
+                        scores[pairCount] = blocksA + blocksCount[b]
+                        pairCount++
+                    }
+                }
+            }
+
+            // Insertion sort descending by combined blocksCount (pairCount is typically small)
+            for (i in 1 until pairCount) {
+                val p = pairs[i]
+                val s = scores[i]
+                var j = i - 1
+                while (j >= 0 && scores[j] < s) {
+                    pairs[j + 1] = pairs[j]
+                    scores[j + 1] = scores[j]
+                    j--
+                }
+                pairs[j + 1] = p
+                scores[j + 1] = s
+            }
+
+            for (idx in 0 until pairCount) {
+                val packed = pairs[idx]
+                val a = packed ushr 8
+                val b = packed and 0xFF
+                val next = mask and (1L shl a).inv() and (1L shl b).inv()
+                when (search(next, depth + 1)) {
+                    true -> return true
+                    null -> return null
+                    false -> {}
+                }
+            }
+            deadEnds.add(mask)
+            return false
+        }
+
+        val initialMask = if (n == 64) -1L else (1L shl n) - 1L
+        return search(initialMask, 0)
+    }
+
+    /**
+     * Compact open-addressed [Long] set (0L is reserved as empty, which never appears as a
+     * non-empty board mask). Stops inserting once [maxEntries] is reached so memory stays bounded.
+     */
+    private class BoundedLongHashSet(private val maxEntries: Int) {
+        private var table = LongArray(64)
+        private var mask = table.size - 1
+        private var size = 0
+
+        fun contains(value: Long): Boolean {
+            var idx = mix(value) and mask
+            while (true) {
+                val cur = table[idx]
+                if (cur == 0L) return false
+                if (cur == value) return true
+                idx = (idx + 1) and mask
+            }
+        }
+
+        fun add(value: Long) {
+            if (size >= maxEntries) return
+            if ((size + 1) * 10 >= table.size * 7) {
+                rehash()
+            }
+            var idx = mix(value) and mask
+            while (true) {
+                val cur = table[idx]
+                if (cur == 0L) {
+                    table[idx] = value
+                    size++
+                    return
+                }
+                if (cur == value) return
+                idx = (idx + 1) and mask
+            }
+        }
+
+        private fun rehash() {
+            val old = table
+            val newTable = LongArray(old.size * 2)
+            val newMask = newTable.size - 1
+            for (v in old) {
+                if (v == 0L) continue
+                var idx = mix(v) and newMask
+                while (newTable[idx] != 0L) {
+                    idx = (idx + 1) and newMask
+                }
+                newTable[idx] = v
+            }
+            table = newTable
+            mask = newMask
+        }
+
+        private fun mix(v: Long): Int {
+            var x = v
+            x = (x xor (x ushr 33)) * -0xae502812aa7333L
+            x = (x xor (x ushr 33)) * -0x3b314601e57a13adL
+            return (x xor (x ushr 33)).toInt()
+        }
+    }
+
+    private fun canBeClearedBitSet(
+        tiles: List<Pair<TilePosition, Tile>>,
+        matchKeyId: IntArray,
+        maxStates: Int,
+        keepGoing: () -> Boolean,
+    ): Boolean? {
+        val n = tiles.size
         // Precompute blocking relations as bit sets of tile indices
         val above = Array(n) { BitSet(n) }
         val left = Array(n) { BitSet(n) }
@@ -152,10 +362,10 @@ object BoardSolvabilityGenerator {
             val a = tiles[i].first
             for (j in 0 until n) {
                 if (i == j) continue
-                val b = listOf(tiles[j].first)
-                if (isCovered(a, b)) above[i].set(j)
-                if (isBlockedLeft(a, b)) left[i].set(j)
-                if (isBlockedRight(a, b)) right[i].set(j)
+                val b = tiles[j].first
+                if (isCoveredBy(a, b)) above[i].set(j)
+                if (isBlockedLeftBy(a, b)) left[i].set(j)
+                if (isBlockedRightBy(a, b)) right[i].set(j)
             }
         }
         for (i in 0 until n) {
@@ -164,49 +374,85 @@ object BoardSolvabilityGenerator {
             }
         }
 
+        val maxDepth = (n / 2) + 1
+        val freeScratch = Array(maxDepth) { IntArray(n) }
+        val pairScratch = Array(maxDepth) { IntArray(n * 2) }
+        val scoreScratch = Array(maxDepth) { IntArray(n * 2) }
         val deadEnds = HashSet<BitSet>()
         var explored = 0
 
-        fun search(mask: BitSet): Boolean? {
+        fun search(mask: BitSet, depth: Int): Boolean? {
             if (mask.isEmpty) return true
             if (mask in deadEnds) return false
             if (++explored > maxStates) return null
             if ((explored and KEEP_GOING_CHECK_MASK) == 0 && !keepGoing()) return null
 
-            val free = ArrayList<Int>()
+            val free = freeScratch[depth]
+            var freeCount = 0
             var i = mask.nextSetBit(0)
             while (i >= 0) {
                 if (!above[i].intersects(mask) && (!left[i].intersects(mask) || !right[i].intersects(mask))) {
-                    free.add(i)
+                    free[freeCount++] = i
                 }
                 i = mask.nextSetBit(i + 1)
             }
 
-            val pairs = ArrayList<IntArray>()
-            for (x in free.indices) {
-                for (y in (x + 1) until free.size) {
-                    if (tiles[free[x]].second.matches(tiles[free[y]].second)) {
-                        pairs.add(intArrayOf(free[x], free[y]))
+            var pairs = pairScratch[depth]
+            var scores = scoreScratch[depth]
+            var pairCount = 0
+            for (x in 0 until freeCount) {
+                val a = free[x]
+                val keyA = matchKeyId[a]
+                val blocksA = blocksCount[a]
+                for (y in (x + 1) until freeCount) {
+                    val b = free[y]
+                    if (keyA == matchKeyId[b]) {
+                        if (pairCount == pairs.size) {
+                            pairs = pairs.copyOf(pairs.size * 2)
+                            scores = scores.copyOf(scores.size * 2)
+                            pairScratch[depth] = pairs
+                            scoreScratch[depth] = scores
+                        }
+                        pairs[pairCount] = (a shl 16) or b
+                        scores[pairCount] = blocksA + blocksCount[b]
+                        pairCount++
                     }
                 }
             }
-            pairs.sortByDescending { blocksCount[it[0]] + blocksCount[it[1]] }
 
-            for (pair in pairs) {
+            for (pIdx in 1 until pairCount) {
+                val p = pairs[pIdx]
+                val s = scores[pIdx]
+                var j = pIdx - 1
+                while (j >= 0 && scores[j] < s) {
+                    pairs[j + 1] = pairs[j]
+                    scores[j + 1] = scores[j]
+                    j--
+                }
+                pairs[j + 1] = p
+                scores[j + 1] = s
+            }
+
+            for (idx in 0 until pairCount) {
+                val packed = pairs[idx]
+                val a = packed ushr 16
+                val b = packed and 0xFFFF
                 val next = mask.clone() as BitSet
-                next.clear(pair[0])
-                next.clear(pair[1])
-                when (search(next)) {
+                next.clear(a)
+                next.clear(b)
+                when (search(next, depth + 1)) {
                     true -> return true
                     null -> return null
                     false -> {}
                 }
             }
-            deadEnds.add(mask)
+            if (deadEnds.size < MAX_BITSET_DEAD_ENDS) {
+                deadEnds.add(mask)
+            }
             return false
         }
 
-        return search(BitSet(n).apply { set(0, n) })
+        return search(BitSet(n).apply { set(0, n) }, 0)
     }
 
     /**

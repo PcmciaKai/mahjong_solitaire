@@ -82,8 +82,12 @@ object TileRenderer {
     // ==========================================
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** Blur filters by radius in half pixels, so they are created once and then reused. */
-    private val blurFilters = HashMap<Int, BlurMaskFilter>()
+    /** Bounded LRU of blur filters by radius in half pixels, keeping native Skia filters capped. */
+    private const val MAX_BLUR_FILTERS = 64
+    private val blurFilters = object : LinkedHashMap<Int, BlurMaskFilter>(MAX_BLUR_FILTERS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, BlurMaskFilter>?): Boolean =
+            size > MAX_BLUR_FILTERS
+    }
 
     private const val SHADOW_RGB = 0x1A120A
 
@@ -96,12 +100,7 @@ object TileRenderer {
         blur: Float,
         alpha: Float,
     ) {
-        val key = (blur * 2f).roundToInt()
-        shadowPaint.maskFilter = if (key <= 0) {
-            null
-        } else {
-            blurFilters.getOrPut(key) { BlurMaskFilter(key / 2f, BlurMaskFilter.Blur.NORMAL) }
-        }
+        shadowPaint.maskFilter = blurFilter(blur)
         shadowPaint.color = ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or SHADOW_RGB
         scope.drawContext.canvas.nativeCanvas.drawRoundRect(
             left, top, left + size.width, top + size.height, cornerRadius, cornerRadius, shadowPaint
@@ -135,7 +134,9 @@ object TileRenderer {
         lamp: LampSpot = Lamp.spot(scope.size),
         shadows: Boolean = true,
     ) {
-        if (boardTile.isRemoved) return
+        if (boardTile.isRemoved || width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite() ||
+            !x.isFinite() || !y.isFinite()
+        ) return
 
         val depthX = width * 0.08f
         val depthY = height * 0.08f
@@ -356,6 +357,9 @@ object TileRenderer {
         lift: Float = 0f,
         intensity: Float = 1f,
     ) {
+        if (width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite() ||
+            !x.isFinite() || !y.isFinite()
+        ) return
         val left = x - lift
         val top = y - lift
         val depthX = width * 0.08f
@@ -403,6 +407,7 @@ object TileRenderer {
     }
 
     private fun blurFilter(radius: Float): BlurMaskFilter? {
+        if (!radius.isFinite() || radius <= 0f) return null
         val key = (radius * 2f).roundToInt()
         if (key <= 0) return null
         return blurFilters.getOrPut(key) { BlurMaskFilter(key / 2f, BlurMaskFilter.Blur.NORMAL) }

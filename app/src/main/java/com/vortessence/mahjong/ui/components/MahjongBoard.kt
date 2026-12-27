@@ -1114,14 +1114,17 @@ private fun DrawScope.drawSingleAnimatingTile(
         // and highlight glow) rather than 0..size, so zoomed/panned tiles aren't clipped
         val halfW = ((transform.tileWidth * 0.5f) + transform.depthX + (transform.tileWidth * 0.45f)) * scale
         val halfH = ((transform.tileHeight * 0.5f) + transform.depthY + (transform.tileHeight * 0.45f)) * scale
+        if (!halfW.isFinite() || !halfH.isFinite() || halfW <= 0f || halfH <= 0f ||
+            !pivot.x.isFinite() || !pivot.y.isFinite()
+        ) return
         val bounds = Rect(
             left = pivot.x - halfW,
             top = pivot.y - halfH,
             right = pivot.x + halfW,
             bottom = pivot.y + halfH,
         )
-        val paint = Paint().apply { this.alpha = alpha }
-        drawContext.canvas.saveLayer(bounds, paint)
+        animAlphaPaint.alpha = alpha.coerceIn(0f, 1f)
+        drawContext.canvas.saveLayer(bounds, animAlphaPaint)
         try {
             withTransform({ scale(scale, scale, pivot = pivot) }, drawTileAndRing)
         } finally {
@@ -1131,6 +1134,8 @@ private fun DrawScope.drawSingleAnimatingTile(
         withTransform({ scale(scale, scale, pivot = pivot) }, drawTileAndRing)
     }
 }
+
+private val animAlphaPaint = Paint()
 
 /**
  * Geometric transformation calculating exact tile positions and sizes
@@ -1177,7 +1182,10 @@ data class BoardTransform(
      * How much bigger everything is here than in [from]: tile sizes, positions and the distances
      * between them all scale by this one factor.
      */
-    fun scaleFrom(from: BoardTransform): Float = unitX / from.unitX
+    fun scaleFrom(from: BoardTransform): Float {
+        if (from.unitX <= 0f || !from.unitX.isFinite() || !unitX.isFinite()) return 1f
+        return unitX / from.unitX
+    }
 
     /** Where a point at [point] on a board laid out by [from] ends up on this one. */
     fun map(point: Offset, from: BoardTransform): Offset {

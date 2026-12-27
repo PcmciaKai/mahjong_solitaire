@@ -249,7 +249,7 @@ object MahjongGameEngine {
         }
         val verdicts = HashMap<Int, Boolean>()
         val winnable = { i: Int ->
-            verdicts.getOrPut(i) { isClearable(positions[i].tiles, WINNABLE_SOLVER_MAX_STATES) }
+            verdicts.getOrPut(i) { isClearable(positions[i].tiles, WINNABLE_SOLVER_MAX_STATES, keepGoing) }
         }
 
         // Further and further back, until a position can be won
@@ -297,10 +297,15 @@ object MahjongGameEngine {
     /**
      * Whether a solution for the remaining [tiles] was found within [maxStates] solver steps.
      */
-    private fun isClearable(tiles: List<BoardTile>, maxStates: Int): Boolean =
+    private fun isClearable(
+        tiles: List<BoardTile>,
+        maxStates: Int,
+        keepGoing: () -> Boolean = { true },
+    ): Boolean =
         BoardSolvabilityGenerator.canBeCleared(
             tiles.filter { !it.isRemoved }.map { it.position to it.tile },
             maxStates = maxStates,
+            keepGoing = keepGoing,
         ) == true
 
     /**

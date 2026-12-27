@@ -156,4 +156,27 @@ class DailyChallengePersistenceTest {
             restored.tiles.map { Triple(it.id, it.tile, it.position) },
         )
     }
+
+    @Test
+    fun nextUncompletedDateAfterSkipsCompletedAndStopsAtToday() {
+        val today = LocalDate.of(2026, 12, 15)
+        val dec10 = LocalDate.of(2026, 12, 10)
+        val dec11 = LocalDate.of(2026, 12, 11)
+        val dec12 = LocalDate.of(2026, 12, 12)
+        val dec13 = LocalDate.of(2026, 12, 13)
+        val dec14 = LocalDate.of(2026, 12, 14)
+
+        val stats = DailyStats(
+            listOf(dec11, dec12, dec14).associateWith { DailyCompletion(it, 150L, 48, false) },
+        )
+
+        assertEquals(dec13, stats.nextUncompletedDateAfter(dec10, today))
+        assertEquals(today, stats.nextUncompletedDateAfter(dec13, today))
+        assertNull(stats.nextUncompletedDateAfter(today, today))
+
+        val allSolvedThroughToday = DailyStats(
+            listOf(dec11, dec12, dec13, dec14, today).associateWith { DailyCompletion(it, 150L, 48, false) },
+        )
+        assertNull(allSolvedThroughToday.nextUncompletedDateAfter(dec10, today))
+    }
 }

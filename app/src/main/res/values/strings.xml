@@ -77,6 +77,13 @@
     <string name="restart_confirm_message">Your progress on this board will be lost and a new board will be dealt.</string>
     <string name="restart_confirm_message_daily">Your progress on this board will be lost and this Daily Challenge will be reset to its starting layout.</string>
 
+    <!-- Replace in-progress game confirmation -->
+    <string name="replace_game_title">Replace game in progress?</string>
+    <string name="replace_game_message_level">Your progress on Level %1$d: %2$s (%3$s) will be lost. Start this new game instead?</string>
+    <string name="replace_game_message_constellation">Your progress on %1$s (%2$s) will be lost. Start this new game instead?</string>
+    <string name="replace_game_message_daily">Your in-progress Daily Challenge for %1$s (%2$s, %3$s) will be lost. Start this new Daily Challenge instead?</string>
+    <string name="replace_game_confirm">Start New Game</string>
+
     <!-- Game won dialog -->
     <string name="won_tutorial_complete">Tutorial Complete</string>
     <string name="won_constellation_complete">Constellation Complete</string>
@@ -88,6 +95,7 @@
     <string name="won_assists">Hints: %1$d • Undos: %2$d • Reshuffles: %3$d</string>
     <string name="won_no_assists">Solved without hints, undos or reshuffles</string>
     <string name="won_next_level">Next Level</string>
+    <string name="won_next_daily">Next Day • %1$s</string>
     <string name="won_play_again">Play Again</string>
     <string name="won_share_result">Share Result</string>
     <string name="won_daily_archive">Daily Archive</string>

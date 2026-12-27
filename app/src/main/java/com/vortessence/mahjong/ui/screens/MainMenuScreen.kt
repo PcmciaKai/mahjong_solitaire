@@ -115,6 +115,7 @@ private const val POSTER_CURVE = 0.09f
 @Composable
 fun MainMenuScreen(
     continueInfo: ContinueInfo? = null,
+    dailyContinueInfo: ContinueInfo? = null,
     dailyInfo: DailyChallengeInfo? = null,
     onContinue: () -> Unit = {},
     onDailyChallenge: () -> Unit = {},
@@ -135,6 +136,7 @@ fun MainMenuScreen(
         val actions = @Composable {
             MenuActions(
                 continueInfo = continueInfo,
+                dailyContinueInfo = dailyContinueInfo,
                 dailyInfo = dailyInfo,
                 compact = compact,
                 onContinue = onContinue,
@@ -344,6 +346,7 @@ private fun MenuTitle(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun MenuActions(
     continueInfo: ContinueInfo?,
+    dailyContinueInfo: ContinueInfo?,
     dailyInfo: DailyChallengeInfo?,
     compact: Boolean,
     onContinue: () -> Unit,
@@ -387,9 +390,10 @@ private fun MenuActions(
         }
 
         if (dailyInfo != null) {
+            val activeDaily = dailyContinueInfo ?: continueInfo
             DailyChallengeCard(
                 info = dailyInfo,
-                inProgressRemaining = continueInfo?.takeIf { it.dailyDate == dailyInfo.date }?.remainingTiles,
+                inProgressRemaining = activeDaily?.takeIf { it.dailyDate == dailyInfo.date }?.remainingTiles,
                 compact = compact,
                 onClick = onDailyChallenge,
                 onArchiveClick = onDailyArchive,

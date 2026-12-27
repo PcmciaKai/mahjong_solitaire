@@ -823,4 +823,44 @@ class MahjongEngineTest {
         assertEquals(1, undone.undosUsed)
         assertTrue(undone.isAssisted)
     }
+
+    @Test
+    fun testSolverLongMaskPathHandles64TileBoardAndCancellation() {
+        // Exactly 64 tiles exercises the boundary of the primitive Long bitmask fast path
+        val sixtyFour = (0 until 32).flatMap { i ->
+            val tile = Tile(TileSuit.CHARACTER, (i % 9) + 1)
+            val row = i / 8
+            val col = i % 8
+            listOf(
+                TilePosition(col * 6f, row * 6f, 0) to tile,
+                TilePosition(col * 6f + 2f, row * 6f, 0) to tile,
+            )
+        }
+        assertEquals(64, sixtyFour.size)
+        assertEquals(true, BoardSolvabilityGenerator.canBeCleared(sixtyFour, maxStates = 5_000))
+
+        // Unsolvable 54-tile board (25 free pairs + 4-tile alternating wind row) stops promptly on keepGoing=false
+        val freePairs = (0 until 25).flatMap { i ->
+            val tile = Tile(TileSuit.CIRCLE, (i % 9) + 1)
+            listOf(TilePosition(i * 8f, 0f, 0) to tile, TilePosition(i * 8f + 4f, 10f, 0) to tile)
+        }
+        val east = Tile(TileSuit.WIND, Tile.WIND_EAST)
+        val south = Tile(TileSuit.WIND, Tile.WIND_SOUTH)
+        val lockedRow = listOf(
+            TilePosition(300f, 0f, 0) to east,
+            TilePosition(302f, 0f, 0) to south,
+            TilePosition(304f, 0f, 0) to east,
+            TilePosition(306f, 0f, 0) to south,
+        )
+        assertEquals(54, freePairs.size + lockedRow.size)
+        var checks = 0
+        assertNull(
+            BoardSolvabilityGenerator.canBeCleared(
+                freePairs + lockedRow,
+                maxStates = 300_000,
+                keepGoing = { checks++; false },
+            )
+        )
+        assertEquals(1, checks)
+    }
 }

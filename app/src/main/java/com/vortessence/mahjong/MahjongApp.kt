@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.res.Configuration
 import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +30,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +42,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.vortessence.mahjong.data.model.ContinueInfo
 import com.vortessence.mahjong.data.model.DailyChallengeInfo
+import com.vortessence.mahjong.ui.components.formatDailyDate
 import com.vortessence.mahjong.ui.screens.ConstellationSelectScreen
 import com.vortessence.mahjong.ui.screens.DailyArchiveScreen
 import com.vortessence.mahjong.ui.screens.GameScreen
@@ -46,6 +52,7 @@ import com.vortessence.mahjong.ui.screens.SettingsScreen
 import com.vortessence.mahjong.ui.screens.StatsScreen
 import com.vortessence.mahjong.ui.theme.MahjongTheme
 import com.vortessence.mahjong.ui.viewmodel.MahjongViewModel
+import com.vortessence.mahjong.ui.viewmodel.PendingGameReplace
 import com.vortessence.mahjong.ui.viewmodel.Screen
 
 /** How small a screen gets at the end of a back gesture, as in the system's own animation. */
@@ -64,6 +71,11 @@ fun MahjongApp(viewModel: MahjongViewModel) {
     val today by viewModel.today.collectAsStateWithLifecycle()
     val dailyInfo by viewModel.dailyInfo.collectAsStateWithLifecycle()
     val continueInfo by viewModel.continueInfo.collectAsStateWithLifecycle()
+    val regularContinueInfo by viewModel.regularContinueInfo.collectAsStateWithLifecycle()
+    val dailyContinueInfo by viewModel.dailyContinueInfo.collectAsStateWithLifecycle()
+    val pendingGameReplace by viewModel.pendingGameReplace.collectAsStateWithLifecycle()
+    val archiveInitialDate by viewModel.archiveInitialDate.collectAsStateWithLifecycle()
+    val nextUncompletedDailyDate by viewModel.nextUncompletedDailyDate.collectAsStateWithLifecycle()
     val tutorialStep by viewModel.tutorialStep.collectAsStateWithLifecycle()
     val winSummary by viewModel.winSummary.collectAsStateWithLifecycle()
     val movesToWinnable by viewModel.movesToWinnable.collectAsStateWithLifecycle()
@@ -96,7 +108,12 @@ fun MahjongApp(viewModel: MahjongViewModel) {
         ScreenSystemBars(screen = currentScreen)
         Box(modifier = Modifier.fillMaxSize()) {
             if (backGesture != null && currentScreen != Screen.MainMenu) {
-                MainMenu(viewModel = viewModel, continueInfo = continueInfo, dailyInfo = dailyInfo)
+                MainMenu(
+                    viewModel = viewModel,
+                    continueInfo = continueInfo,
+                    dailyContinueInfo = dailyContinueInfo,
+                    dailyInfo = dailyInfo,
+                )
                 // Lifts as the gesture goes on, so the menu comes forward
                 Box(
                     modifier = Modifier
@@ -119,13 +136,19 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                 modifier = Modifier.predictiveBack(backGesture),
             ) { screen ->
                 when (screen) {
-                    is Screen.MainMenu -> MainMenu(viewModel = viewModel, continueInfo = continueInfo, dailyInfo = dailyInfo)
+                    is Screen.MainMenu -> MainMenu(
+                        viewModel = viewModel,
+                        continueInfo = continueInfo,
+                        dailyContinueInfo = dailyContinueInfo,
+                        dailyInfo = dailyInfo,
+                    )
 
                     is Screen.LevelSelect -> {
                         LevelSelectScreen(
                             stats = stats,
                             isTablet = viewModel.isTablet,
                             chapters = viewModel.currentChapters,
+                            regularContinueInfo = regularContinueInfo,
                             onLevelSelected = { level -> viewModel.startLevel(level) },
                             onBack = goToMainMenu,
                         )
@@ -134,6 +157,7 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                     is Screen.ConstellationSelect -> {
                         ConstellationSelectScreen(
                             stats = stats,
+                            regularContinueInfo = regularContinueInfo,
                             onConstellationSelected = { constellation -> viewModel.startConstellation(constellation) },
                             onBack = goToMainMenu,
                         )
@@ -143,7 +167,8 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                         DailyArchiveScreen(
                             dailyStats = stats.dailyStats,
                             today = today,
-                            continueInfo = continueInfo,
+                            continueInfo = dailyContinueInfo,
+                            initialDate = archiveInitialDate?.takeIf { !it.isAfter(today) } ?: today,
                             onPlayDate = { date -> viewModel.startDailyChallenge(date) },
                             onBack = goToMainMenu,
                         )
@@ -175,6 +200,8 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                             onNextLevel = { viewModel.playNextLevel() },
                             onChooseConstellation = { viewModel.navigateTo(Screen.ConstellationSelect) },
                             onDailyArchive = { viewModel.navigateTo(Screen.DailyArchive) },
+                            nextDailyDate = nextUncompletedDailyDate,
+                            onNextDaily = { viewModel.playNextDaily() },
                             onMainMenu = goToMainMenu,
                             onTutorialContinue = { viewModel.advanceTutorial() },
                             onSettingsChanged = { updated -> viewModel.updateSettings(updated) },
@@ -201,7 +228,64 @@ fun MahjongApp(viewModel: MahjongViewModel) {
                 }
             }
         }
+
+        pendingGameReplace?.let { pending ->
+            ReplaceGameConfirmDialog(
+                pending = pending,
+                onConfirm = { viewModel.confirmPendingGameReplace() },
+                onDismiss = { viewModel.dismissPendingGameReplace() },
+            )
+        }
     }
+}
+
+@Composable
+private fun ReplaceGameConfirmDialog(
+    pending: PendingGameReplace,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val existing = pending.existing
+    val remainingText = pluralStringResource(
+        R.plurals.tiles_remaining,
+        existing.remainingTiles,
+        existing.remainingTiles,
+    )
+    val message = when {
+        existing.dailyDate != null -> stringResource(
+            R.string.replace_game_message_daily,
+            formatDailyDate(existing.dailyDate),
+            existing.constellationName,
+            remainingText,
+        )
+        existing.levelIndex != null -> stringResource(
+            R.string.replace_game_message_level,
+            existing.levelIndex,
+            existing.constellationName,
+            remainingText,
+        )
+        else -> stringResource(
+            R.string.replace_game_message_constellation,
+            existing.constellationName,
+            remainingText,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.replace_game_title)) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.replace_game_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 /**
@@ -235,10 +319,12 @@ private fun ScreenSystemBars(screen: Screen) {
 private fun MainMenu(
     viewModel: MahjongViewModel,
     continueInfo: ContinueInfo?,
+    dailyContinueInfo: ContinueInfo?,
     dailyInfo: DailyChallengeInfo,
 ) {
     MainMenuScreen(
         continueInfo = continueInfo,
+        dailyContinueInfo = dailyContinueInfo,
         dailyInfo = dailyInfo,
         onContinue = { viewModel.continueGame() },
         onDailyChallenge = { viewModel.startDailyChallenge() },

@@ -39,6 +39,7 @@ class MahjongViewModelTest {
         override val settingsFlow = MutableStateFlow(GameSettings())
         override val statsFlow = MutableStateFlow(GameStats())
         override val savedGameFlow = MutableStateFlow<SavedGameState?>(null)
+        override val savedDailyGameFlow = MutableStateFlow<SavedGameState?>(null)
         var gamesStarted = 0
         val wins = mutableListOf<GameResult>()
 
@@ -60,6 +61,14 @@ class MahjongViewModelTest {
 
         override suspend fun clearSavedGame() {
             savedGameFlow.value = null
+        }
+
+        override suspend fun saveDailyGame(savedState: SavedGameState) {
+            savedDailyGameFlow.value = savedState
+        }
+
+        override suspend fun clearSavedDailyGame() {
+            savedDailyGameFlow.value = null
         }
     }
 
@@ -854,5 +863,250 @@ class MahjongViewModelTest {
         scheduler.runCurrent()
 
         assertEquals(2, viewModel.winSummary.value?.dailyStreak)
+    }
+
+    @Test
+    fun switchingBetweenRegularLevelAndDailyPreservesBothSaveSlots() {
+        // 1. Start Level 1 and make one match
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        val levelPair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(levelPair.first)
+        viewModel.onTileTapped(levelPair.second)
+        scheduler.runCurrent()
+        val levelRemaining = viewModel.gameState.value!!.remainingTilesCount
+        val levelConstellationId = viewModel.gameState.value!!.constellation.id
+
+        // 2. Back to menu, start today's Daily Challenge and make one match
+        viewModel.navigateTo(Screen.MainMenu)
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+        assertNull("Switching between regular and daily must not ask for confirmation", viewModel.pendingGameReplace.value)
+        val dailyPair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(dailyPair.first)
+        viewModel.onTileTapped(dailyPair.second)
+        scheduler.runCurrent()
+        val dailyRemaining = viewModel.gameState.value!!.remainingTilesCount
+
+        // 3. Back to menu: both slots are intact, Continue shows Level 1, daily card shows Daily
+        viewModel.navigateTo(Screen.MainMenu)
+        scheduler.runCurrent()
+        assertNotNull(repository.savedGameFlow.value)
+        assertNotNull(repository.savedDailyGameFlow.value)
+        assertEquals(1, viewModel.continueInfo.value?.levelIndex)
+        assertEquals(levelRemaining, viewModel.continueInfo.value?.remainingTiles)
+        assertEquals(fakeToday, viewModel.dailyContinueInfo.value?.dailyDate)
+        assertEquals(dailyRemaining, viewModel.dailyContinueInfo.value?.remainingTiles)
+
+        // 4. Continue resumes Level 1; Daily remains saved in its own slot
+        viewModel.continueGame()
+        scheduler.runCurrent()
+        assertEquals(levelConstellationId, viewModel.gameState.value!!.constellation.id)
+        assertEquals(1, viewModel.currentLevelIndex.value)
+        assertEquals(levelRemaining, viewModel.gameState.value!!.remainingTilesCount)
+
+        // 5. Return and tap Daily: resumes Daily where left off; Level 1 remains saved
+        viewModel.navigateTo(Screen.MainMenu)
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+        assertEquals(DailyChallengeGenerator.dailyId(fakeToday), viewModel.gameState.value!!.constellation.id)
+        assertEquals(dailyRemaining, viewModel.gameState.value!!.remainingTilesCount)
+        assertEquals(levelRemaining, viewModel.regularContinueInfo.value?.remainingTiles)
+    }
+
+    @Test
+    fun winningDailyDoesNotClearSavedRegularGame() {
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        val levelPair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(levelPair.first)
+        viewModel.onTileTapped(levelPair.second)
+        scheduler.runCurrent()
+        val levelRemaining = viewModel.gameState.value!!.remainingTilesCount
+
+        viewModel.navigateTo(Screen.MainMenu)
+        repository.savedDailyGameFlow.value =
+            oneMatchFromWinning(DailyChallengeGenerator.dailyId(fakeToday), levelIndex = null)
+        scheduler.runCurrent()
+
+        viewModel.startDailyChallenge()
+        scheduler.runCurrent()
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        assertNull("Daily save is cleared on win", repository.savedDailyGameFlow.value)
+        assertNotNull("Regular save survives daily win", repository.savedGameFlow.value)
+        assertEquals(levelRemaining, viewModel.continueInfo.value?.remainingTiles)
+        assertEquals(1, viewModel.continueInfo.value?.levelIndex)
+    }
+
+    @Test
+    fun tappingSameInProgressLevelResumesWithoutResettingOrPrompting() {
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        val pair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(pair.first)
+        viewModel.onTileTapped(pair.second)
+        scheduler.runCurrent()
+        val remaining = viewModel.gameState.value!!.remainingTilesCount
+
+        viewModel.navigateTo(Screen.LevelSelect)
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+
+        assertNull(viewModel.pendingGameReplace.value)
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(remaining, viewModel.gameState.value!!.remainingTilesCount)
+        assertEquals(1, repository.gamesStarted)
+    }
+
+    @Test
+    fun startingDifferentLevelWithProgressPromptsBeforeOverwriting() {
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        val pair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(pair.first)
+        viewModel.onTileTapped(pair.second)
+        scheduler.runCurrent()
+        val level1Remaining = viewModel.gameState.value!!.remainingTilesCount
+
+        viewModel.navigateTo(Screen.LevelSelect)
+        viewModel.startLevel(2)
+        scheduler.runCurrent()
+
+        // Confirmation required; Level 1 is untouched while prompt is open
+        val pending = viewModel.pendingGameReplace.value
+        assertNotNull(pending)
+        assertEquals(1, pending!!.existing.levelIndex)
+        assertEquals(level1Remaining, pending.existing.remainingTiles)
+        assertEquals(Screen.LevelSelect, viewModel.currentScreen.value)
+
+        // Dismissing keeps Level 1 intact
+        viewModel.dismissPendingGameReplace()
+        assertNull(viewModel.pendingGameReplace.value)
+        assertEquals(1, viewModel.regularContinueInfo.value?.levelIndex)
+
+        // Confirming replaces Level 1 with Level 2
+        viewModel.startLevel(2)
+        viewModel.confirmPendingGameReplace()
+        scheduler.runCurrent()
+        assertNull(viewModel.pendingGameReplace.value)
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(2, viewModel.currentLevelIndex.value)
+    }
+
+    @Test
+    fun startingDifferentLevelWithZeroProgressSkipsConfirmation() {
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        viewModel.navigateTo(Screen.LevelSelect)
+
+        viewModel.startLevel(2)
+        scheduler.runCurrent()
+
+        assertNull(viewModel.pendingGameReplace.value)
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(2, viewModel.currentLevelIndex.value)
+    }
+
+    @Test
+    fun startingDifferentDailyWithProgressPromptsAndPreservesRegularSlot() {
+        // Put a regular level in progress too
+        viewModel.startLevel(1)
+        scheduler.runCurrent()
+        val levelPair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(levelPair.first)
+        viewModel.onTileTapped(levelPair.second)
+        scheduler.runCurrent()
+
+        val pastDate = LocalDate.of(2026, 12, 10)
+        viewModel.navigateTo(Screen.DailyArchive)
+        viewModel.startDailyChallenge(pastDate)
+        scheduler.runCurrent()
+        val dailyPair = MahjongGameEngine.findAvailablePairs(viewModel.gameState.value!!.tiles).first()
+        viewModel.onTileTapped(dailyPair.first)
+        viewModel.onTileTapped(dailyPair.second)
+        scheduler.runCurrent()
+
+        viewModel.navigateTo(Screen.DailyArchive)
+        viewModel.startDailyChallenge(fakeToday)
+        scheduler.runCurrent()
+
+        val pending = viewModel.pendingGameReplace.value
+        assertNotNull(pending)
+        assertEquals(pastDate, pending!!.existing.dailyDate)
+        assertEquals(Screen.DailyArchive, viewModel.currentScreen.value)
+
+        viewModel.confirmPendingGameReplace()
+        scheduler.runCurrent()
+
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(DailyChallengeGenerator.dailyId(fakeToday), viewModel.gameState.value!!.constellation.id)
+        assertEquals("Regular save stays intact when replacing daily save", 1, viewModel.regularContinueInfo.value?.levelIndex)
+    }
+
+    @Test
+    fun nextUncompletedDailyDateSkipsCompletedDaysAndPlayNextDailyLaunchesIt() {
+        val dec10 = LocalDate.of(2026, 12, 10)
+        val dec11 = LocalDate.of(2026, 12, 11)
+        val dec12 = LocalDate.of(2026, 12, 12)
+        // fakeToday is 2026-12-13; mark Dec 11 as already completed
+        repository.statsFlow.value = GameStats(
+            dailyStats = com.vortessence.mahjong.data.model.DailyStats(
+                mapOf(
+                    dec11 to com.vortessence.mahjong.data.model.DailyCompletion(
+                        date = dec11,
+                        timeSeconds = 120L,
+                        movesCount = 40,
+                        isAssisted = false,
+                    ),
+                ),
+            ),
+        )
+        scheduler.runCurrent()
+
+        repository.savedDailyGameFlow.value = oneMatchFromWinning(DailyChallengeGenerator.dailyId(dec10), levelIndex = null)
+        scheduler.runCurrent()
+        viewModel.startDailyChallenge(dec10)
+        scheduler.runCurrent()
+
+        // Win Dec 10
+        viewModel.onTileTapped(0)
+        viewModel.onTileTapped(1)
+        scheduler.runCurrent()
+
+        assertEquals(dec12, viewModel.nextUncompletedDailyDate.value)
+
+        viewModel.playNextDaily()
+        scheduler.runCurrent()
+
+        assertEquals(Screen.Game, viewModel.currentScreen.value)
+        assertEquals(DailyChallengeGenerator.dailyId(dec12), viewModel.gameState.value!!.constellation.id)
+        assertEquals(dec12, viewModel.archiveInitialDate.value)
+        assertEquals(fakeToday, viewModel.nextUncompletedDailyDate.value)
+    }
+
+    @Test
+    fun nextUncompletedDailyDateIsNullOnTodayOrWhenAllLaterDaysCompleted() {
+        val dec11 = LocalDate.of(2026, 12, 11)
+        val dec12 = LocalDate.of(2026, 12, 12)
+        repository.statsFlow.value = GameStats(
+            dailyStats = com.vortessence.mahjong.data.model.DailyStats(
+                mapOf(
+                    dec12 to com.vortessence.mahjong.data.model.DailyCompletion(dec12, 100L, 36, false),
+                    fakeToday to com.vortessence.mahjong.data.model.DailyCompletion(fakeToday, 110L, 36, false),
+                ),
+            ),
+        )
+        scheduler.runCurrent()
+
+        viewModel.startDailyChallenge(dec11)
+        scheduler.runCurrent()
+        assertNull("All days after Dec 11 through today are already completed", viewModel.nextUncompletedDailyDate.value)
+
+        viewModel.startDailyChallenge(fakeToday)
+        scheduler.runCurrent()
+        assertNull("Today has no next daily", viewModel.nextUncompletedDailyDate.value)
     }
 }

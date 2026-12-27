@@ -28,6 +28,20 @@ data class DailyStats(
     fun completionFor(date: LocalDate): DailyCompletion? = completions[date]
 
     /**
+     * First calendar date strictly after [after] and on or before [today] that has not been
+     * completed yet, or `null` when [after] is already on or after [today] or every subsequent
+     * day through [today] is already completed.
+     */
+    fun nextUncompletedDateAfter(after: LocalDate, today: LocalDate): LocalDate? {
+        var cursor = after.plusDays(1)
+        while (!cursor.isAfter(today)) {
+            if (cursor !in completions) return cursor
+            cursor = cursor.plusDays(1)
+        }
+        return null
+    }
+
+    /**
      * Consecutive daily challenges solved ending on [today], or on yesterday if [today] has not
      * been played yet so an active streak stays alive until midnight passes without a win.
      */

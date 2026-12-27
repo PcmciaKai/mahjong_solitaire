@@ -67,6 +67,18 @@ enum class WayBackStatus {
     GOING_BACK,
 }
 
+/** A pending game launch that would overwrite an unfinished game with progress in the same slot. */
+data class PendingGameReplace(
+    val existing: ContinueInfo,
+    val request: GameStartRequest,
+)
+
+sealed interface GameStartRequest {
+    data class Level(val levelIndex: Int, val tablet: Boolean) : GameStartRequest
+    data class ConstellationBoard(val constellation: Constellation) : GameStartRequest
+    data class Daily(val date: LocalDate) : GameStartRequest
+}
+
 class MahjongViewModel(
     private val prefsRepo: GameRepository,
     private val sounds: GameSounds,
@@ -155,30 +167,85 @@ class MahjongViewModel(
     @Suppress("unused")
     val savedGame: StateFlow<SavedGameState?> = _savedGame.asStateFlow()
 
-    val continueInfo: StateFlow<ContinueInfo?> = combine(
+    private val _savedDailyGame = MutableStateFlow<SavedGameState?>(null)
+    @Suppress("unused")
+    val savedDailyGame: StateFlow<SavedGameState?> = _savedDailyGame.asStateFlow()
+
+    private val _pendingGameReplace = MutableStateFlow<PendingGameReplace?>(null)
+    val pendingGameReplace: StateFlow<PendingGameReplace?> = _pendingGameReplace.asStateFlow()
+
+    // Last Daily Challenge date opened or played, so returning to the archive lands on that month
+    private val _archiveInitialDate = MutableStateFlow<LocalDate?>(null)
+    val archiveInitialDate: StateFlow<LocalDate?> = _archiveInitialDate.asStateFlow()
+
+    /** Next uncompleted Daily Challenge date after the current daily board up to today, if any. */
+    val nextUncompletedDailyDate: StateFlow<LocalDate?> = combine(
+        _gameState,
+        _stats,
+        _today,
+    ) { state, currentStats, currentToday ->
+        val dailyDate = state?.let { DailyChallengeGenerator.parseDailyDate(it.constellation.id) }
+            ?: return@combine null
+        currentStats.dailyStats.nextUncompletedDateAfter(dailyDate, currentToday)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** In-progress regular game (level or constellation), independent of Daily Challenges. */
+    val regularContinueInfo: StateFlow<ContinueInfo?> = combine(
         _gameState,
         _savedGame,
         _currentLevelIndex,
     ) { state, saved, levelIdx ->
-        if (state != null && !state.isWon && (state.remainingTilesCount > 0)) {
+        if (state != null && !state.isWon && state.remainingTilesCount > 0 &&
+            !DailyChallengeGenerator.isDailyId(state.constellation.id)
+        ) {
             ContinueInfo(
                 levelIndex = levelIdx,
                 constellationName = state.constellation.name,
                 remainingTiles = state.remainingTilesCount,
                 totalTiles = state.totalTilesCount,
-                dailyDate = DailyChallengeGenerator.parseDailyDate(state.constellation.id),
+                dailyDate = null,
+                constellationId = state.constellation.id,
             )
         } else if (saved != null && saved.tiles.any { !it.isRemoved }) {
-            ContinueInfo(
-                levelIndex = saved.levelIndex,
-                constellationName = ConstellationRepository.getById(saved.constellationId).name,
-                remainingTiles = saved.tiles.count { !it.isRemoved },
-                totalTiles = saved.tiles.size,
-                dailyDate = DailyChallengeGenerator.parseDailyDate(saved.constellationId),
-            )
+            saved.toContinueInfo()
         } else {
             null
         }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** In-progress Daily Challenge, independent of regular levels and constellations. */
+    val dailyContinueInfo: StateFlow<ContinueInfo?> = combine(
+        _gameState,
+        _savedDailyGame,
+    ) { state, savedDaily ->
+        if (state != null && !state.isWon && state.remainingTilesCount > 0 &&
+            DailyChallengeGenerator.isDailyId(state.constellation.id)
+        ) {
+            ContinueInfo(
+                levelIndex = null,
+                constellationName = state.constellation.name,
+                remainingTiles = state.remainingTilesCount,
+                totalTiles = state.totalTilesCount,
+                dailyDate = DailyChallengeGenerator.parseDailyDate(state.constellation.id),
+                constellationId = state.constellation.id,
+            )
+        } else if (savedDaily != null && savedDaily.tiles.any { !it.isRemoved }) {
+            savedDaily.toContinueInfo()
+        } else {
+            null
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * What the main menu's Continue card displays: prefers the regular game in progress so the
+     * Daily Challenge card can independently show and resume today's daily, falling back to the
+     * daily save when no regular game is in progress.
+     */
+    val continueInfo: StateFlow<ContinueInfo?> = combine(
+        regularContinueInfo,
+        dailyContinueInfo,
+    ) { regular, daily ->
+        regular ?: daily
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** How many moves back the last winnable position lies, found for the board with [tiles]. */
@@ -239,6 +306,9 @@ class MahjongViewModel(
     private var actionJob: Job? = null
     // Looks for a dead end on mid-sized boards
     private var deadEndJob: Job? = null
+    // Coalesces rapid saves per slot so quick matches do not queue overlapping writes
+    private var regularSaveJob: Job? = null
+    private var dailySaveJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -254,9 +324,48 @@ class MahjongViewModel(
         }
         viewModelScope.launch {
             prefsRepo.savedGameFlow.collect { saved ->
-                _savedGame.value = saved
+                if (saved != null && DailyChallengeGenerator.isDailyId(saved.constellationId)) {
+                    if (_savedDailyGame.value == null) _savedDailyGame.value = saved
+                    _savedGame.value = null
+                } else {
+                    _savedGame.value = saved
+                }
             }
         }
+        viewModelScope.launch {
+            prefsRepo.savedDailyGameFlow.collect { saved ->
+                _savedDailyGame.value = saved
+            }
+        }
+    }
+
+    private fun SavedGameState.toContinueInfo(): ContinueInfo = ContinueInfo(
+        levelIndex = levelIndex,
+        constellationName = ConstellationRepository.getById(constellationId).name,
+        remainingTiles = tiles.count { !it.isRemoved },
+        totalTiles = tiles.size,
+        dailyDate = DailyChallengeGenerator.parseDailyDate(constellationId),
+        constellationId = constellationId,
+    )
+
+    private fun currentRegularSnapshot(): SavedGameState? {
+        val current = _gameState.value
+        if (current != null && !current.isWon && current.remainingTilesCount > 0 &&
+            !DailyChallengeGenerator.isDailyId(current.constellation.id)
+        ) {
+            return SavedGameState.fromGameState(current, _currentLevelIndex.value, _timerSeconds.value)
+        }
+        return _savedGame.value?.takeIf { it.tiles.any { tile -> !tile.isRemoved } }
+    }
+
+    private fun currentDailySnapshot(): SavedGameState? {
+        val current = _gameState.value
+        if (current != null && !current.isWon && current.remainingTilesCount > 0 &&
+            DailyChallengeGenerator.isDailyId(current.constellation.id)
+        ) {
+            return SavedGameState.fromGameState(current, null, _timerSeconds.value)
+        }
+        return _savedDailyGame.value?.takeIf { it.tiles.any { tile -> !tile.isRemoved } }
     }
 
     private fun refreshToday() {
@@ -280,14 +389,29 @@ class MahjongViewModel(
 
     fun continueGame() {
         val current = _gameState.value
-        if (current != null && !current.isWon && current.remainingTilesCount > 0) {
+        val currentIsActive = current != null && !current.isWon && current.remainingTilesCount > 0
+        val currentIsDaily = currentIsActive && DailyChallengeGenerator.isDailyId(current.constellation.id)
+
+        // Follow continueInfo priority: resume the regular game first if one exists, else daily
+        if (currentIsActive && !currentIsDaily) {
             _currentScreen.value = Screen.Game
             startTimer()
             return
         }
-        val saved = _savedGame.value
-        if (saved != null) {
-            restoreSavedGame(saved)
+        val savedRegular = _savedGame.value?.takeIf { it.tiles.any { tile -> !tile.isRemoved } }
+        if (savedRegular != null) {
+            if (currentIsDaily) saveCurrentGame()
+            restoreSavedGame(savedRegular)
+            return
+        }
+        if (currentIsActive) {
+            _currentScreen.value = Screen.Game
+            startTimer()
+            return
+        }
+        val savedDaily = _savedDailyGame.value?.takeIf { it.tiles.any { tile -> !tile.isRemoved } }
+        if (savedDaily != null) {
+            restoreSavedGame(savedDaily)
         }
     }
 
@@ -299,20 +423,82 @@ class MahjongViewModel(
             _gameState.value = restored
             _timerSeconds.value = saved.timerSeconds
             _tutorialStepIndex.value = TutorialScript.resumeStepFor(restored)
+            DailyChallengeGenerator.parseDailyDate(saved.constellationId)?.let {
+                _archiveInitialDate.value = it
+            }
             _currentScreen.value = Screen.Game
             startTimer()
             checkForDeadEnd(restored)
         }
     }
 
-    fun startLevel(levelIndex: Int, tablet: Boolean = isTablet) {
-        _currentLevelIndex.value = levelIndex
+    fun startLevel(levelIndex: Int, tablet: Boolean = isTablet, replaceExisting: Boolean = false) {
         val constellation = ConstellationRepository.getLevel(levelIndex, tablet)
+        val existing = currentRegularSnapshot()
+
+        // Tapping the same in-progress level resumes where the player left off
+        if (existing != null && existing.constellationId == constellation.id && existing.levelIndex == levelIndex) {
+            val current = _gameState.value
+            if (current != null && !current.isWon && current.remainingTilesCount > 0 &&
+                current.constellation.id == constellation.id && _currentLevelIndex.value == levelIndex
+            ) {
+                _currentScreen.value = Screen.Game
+                startTimer()
+            } else {
+                saveCurrentGame()
+                restoreSavedGame(existing)
+            }
+            return
+        }
+
+        if (!replaceExisting && existing != null && existing.hasProgress()) {
+            _pendingGameReplace.value = PendingGameReplace(
+                existing = existing.toContinueInfo(),
+                request = GameStartRequest.Level(levelIndex, tablet),
+            )
+            return
+        }
+
+        // Preserve any active Daily Challenge in its own slot before switching to a regular level
+        if (_gameState.value?.let { DailyChallengeGenerator.isDailyId(it.constellation.id) } == true) {
+            saveCurrentGame()
+        }
+        _pendingGameReplace.value = null
+        _currentLevelIndex.value = levelIndex
         initGame(constellation, countAsNewGame = true)
         _currentScreen.value = Screen.Game
     }
 
-    fun startConstellation(constellation: Constellation) {
+    fun startConstellation(constellation: Constellation, replaceExisting: Boolean = false) {
+        val existing = currentRegularSnapshot()
+
+        // Tapping the same in-progress constellation resumes where the player left off
+        if (existing != null && existing.constellationId == constellation.id) {
+            val current = _gameState.value
+            if (current != null && !current.isWon && current.remainingTilesCount > 0 &&
+                current.constellation.id == constellation.id
+            ) {
+                _currentScreen.value = Screen.Game
+                startTimer()
+            } else {
+                saveCurrentGame()
+                restoreSavedGame(existing)
+            }
+            return
+        }
+
+        if (!replaceExisting && existing != null && existing.hasProgress()) {
+            _pendingGameReplace.value = PendingGameReplace(
+                existing = existing.toContinueInfo(),
+                request = GameStartRequest.ConstellationBoard(constellation),
+            )
+            return
+        }
+
+        if (_gameState.value?.let { DailyChallengeGenerator.isDailyId(it.constellation.id) } == true) {
+            saveCurrentGame()
+        }
+        _pendingGameReplace.value = null
         _currentLevelIndex.value = null
         initGame(constellation, countAsNewGame = true)
         _currentScreen.value = Screen.Game
@@ -322,24 +508,43 @@ class MahjongViewModel(
      * Starts (or resumes, if already in progress) the seed-based Daily Challenge for [date],
      * defaulting to today's calendar date.
      */
-    fun startDailyChallenge(date: LocalDate? = null) {
+    fun startDailyChallenge(date: LocalDate? = null, replaceExisting: Boolean = false) {
         refreshToday()
         val targetDate = date ?: _today.value
         val targetId = DailyChallengeGenerator.dailyId(targetDate)
+        val existing = currentDailySnapshot()
 
-        val current = _gameState.value
-        if (current != null && !current.isWon && current.remainingTilesCount > 0 && current.constellation.id == targetId) {
-            _currentScreen.value = Screen.Game
-            startTimer()
+        // Tapping the same in-progress daily resumes where the player left off
+        if (existing != null && existing.constellationId == targetId) {
+            _archiveInitialDate.value = targetDate
+            val current = _gameState.value
+            if (current != null && !current.isWon && current.remainingTilesCount > 0 &&
+                current.constellation.id == targetId
+            ) {
+                _currentScreen.value = Screen.Game
+                startTimer()
+            } else {
+                saveCurrentGame()
+                restoreSavedGame(existing)
+            }
             return
         }
-        val saved = _savedGame.value
-        if (saved != null && saved.constellationId == targetId && saved.tiles.any { !it.isRemoved }) {
-            restoreSavedGame(saved)
+
+        if (!replaceExisting && existing != null && existing.hasProgress()) {
+            _pendingGameReplace.value = PendingGameReplace(
+                existing = existing.toContinueInfo(),
+                request = GameStartRequest.Daily(targetDate),
+            )
             return
         }
 
+        // Preserve any active regular game in its own slot before switching to a Daily Challenge
+        if (_gameState.value?.let { !DailyChallengeGenerator.isDailyId(it.constellation.id) } == true) {
+            saveCurrentGame()
+        }
+        _pendingGameReplace.value = null
         _currentLevelIndex.value = null
+        _archiveInitialDate.value = targetDate
         val constellation = DailyChallengeGenerator.generateConstellation(targetDate)
         initGame(
             constellation = constellation,
@@ -347,6 +552,26 @@ class MahjongViewModel(
             random = DailyChallengeGenerator.dealRandomFor(targetDate),
         )
         _currentScreen.value = Screen.Game
+    }
+
+    fun confirmPendingGameReplace() {
+        val pending = _pendingGameReplace.value ?: return
+        _pendingGameReplace.value = null
+        when (val req = pending.request) {
+            is GameStartRequest.Level -> startLevel(req.levelIndex, req.tablet, replaceExisting = true)
+            is GameStartRequest.ConstellationBoard -> startConstellation(req.constellation, replaceExisting = true)
+            is GameStartRequest.Daily -> startDailyChallenge(req.date, replaceExisting = true)
+        }
+    }
+
+    fun dismissPendingGameReplace() {
+        _pendingGameReplace.value = null
+    }
+
+    /** Starts the next uncompleted Daily Challenge after the current daily board up to today. */
+    fun playNextDaily() {
+        val nextDate = nextUncompletedDailyDate.value ?: return
+        startDailyChallenge(nextDate)
     }
 
     private fun cancelPendingWork() {
@@ -404,16 +629,34 @@ class MahjongViewModel(
         val current = _gameState.value ?: return
         if (current.isWon || current.remainingTilesCount == 0) return
         val saved = SavedGameState.fromGameState(current, _currentLevelIndex.value, _timerSeconds.value)
-        _savedGame.value = saved
-        viewModelScope.launch {
-            prefsRepo.saveGame(saved)
+        if (DailyChallengeGenerator.isDailyId(saved.constellationId)) {
+            _savedDailyGame.value = saved
+            dailySaveJob?.cancel()
+            dailySaveJob = viewModelScope.launch {
+                prefsRepo.saveDailyGame(saved)
+            }
+        } else {
+            _savedGame.value = saved
+            regularSaveJob?.cancel()
+            regularSaveJob = viewModelScope.launch {
+                prefsRepo.saveGame(saved)
+            }
         }
     }
 
-    private fun clearSavedGame() {
-        _savedGame.value = null
-        viewModelScope.launch {
-            prefsRepo.clearSavedGame()
+    private fun clearSavedGameFor(constellationId: String) {
+        if (DailyChallengeGenerator.isDailyId(constellationId)) {
+            _savedDailyGame.value = null
+            dailySaveJob?.cancel()
+            dailySaveJob = viewModelScope.launch {
+                prefsRepo.clearSavedDailyGame()
+            }
+        } else {
+            _savedGame.value = null
+            regularSaveJob?.cancel()
+            regularSaveJob = viewModelScope.launch {
+                prefsRepo.clearSavedGame()
+            }
         }
     }
 
@@ -481,7 +724,7 @@ class MahjongViewModel(
 
     private fun onGameWon(wonState: GameState) {
         pauseTimer()
-        clearSavedGame()
+        clearSavedGameFor(wonState.constellation.id)
         val constellationId = wonState.constellation.id
         val dailyDate = DailyChallengeGenerator.parseDailyDate(constellationId)
         val gameResult = GameResult(

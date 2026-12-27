@@ -166,13 +166,16 @@ fun DailyArchiveScreen(
     dailyStats: DailyStats,
     today: LocalDate,
     continueInfo: ContinueInfo? = null,
+    initialDate: LocalDate = today,
     onPlayDate: (LocalDate) -> Unit,
     onBack: () -> Unit,
 ) {
     val currentMonth = YearMonth.from(today)
     val minMonth = remember(dailyStats, today) { earliestArchiveMonth(dailyStats, today) }
-    var displayedMonth by rememberSaveable(stateSaver = YearMonthSaver) { mutableStateOf(currentMonth) }
-    var selectedDate by rememberSaveable(stateSaver = LocalDateSaver) { mutableStateOf(today) }
+    val clampedInitial = if (initialDate.isAfter(today)) today else initialDate
+    val initialMonth = YearMonth.from(clampedInitial).let { if (it < minMonth) minMonth else it }
+    var displayedMonth by rememberSaveable(stateSaver = YearMonthSaver) { mutableStateOf(initialMonth) }
+    var selectedDate by rememberSaveable(stateSaver = LocalDateSaver) { mutableStateOf(clampedInitial) }
 
     LaunchedEffect(today) {
         if (displayedMonth > currentMonth) {

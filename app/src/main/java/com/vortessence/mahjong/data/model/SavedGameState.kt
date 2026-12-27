@@ -28,6 +28,7 @@ data class ContinueInfo(
     val remainingTiles: Int,
     val totalTiles: Int,
     val dailyDate: LocalDate? = null,
+    val constellationId: String = "",
 ) {
     /** Share of the tiles already cleared, from 0 to 1. */
     val progress: Float
@@ -53,6 +54,9 @@ data class SavedGameState(
     val undosUsed: Int = 0,
     val reshufflesUsed: Int = 0,
 ) {
+    /** True when the saved board is still unfinished and at least one match has been made. */
+    fun hasProgress(): Boolean =
+        tiles.any { !it.isRemoved } && (movesCount > 0 || moveHistory.isNotEmpty() || tiles.any { it.isRemoved })
     fun toGameState(): GameState {
         val constellation = ConstellationRepository.getById(constellationId)
         val boardTiles = tiles.map { st ->
